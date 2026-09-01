@@ -88,17 +88,56 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
 
     const ogBannerR2Url = post.imageUrlLandscape || post.bannerR2Url || '';
 
-    // The composite 2-column PNG image (logo + title on left, banner image on right)
-    // This is the canonical og:image for ALL social media platforms (Facebook, WhatsApp, Twitter/X, Telegram)
+    // The composite 2-column PNG image
     const cleanOgPngUrl = `${BASE_URL}/api/og?title=${encodeURIComponent(
       post.title
     )}&description=${encodeURIComponent(cleanDescription)}&category=${encodeURIComponent(
       post.category
     )}&bannerR2Url=${encodeURIComponent(ogBannerR2Url)}&icon=${encodeURIComponent(post.icon)}&bg=${post.bg}`;
 
-    // Pre-warm OG image cache in the background so WhatsApp/Telegram bots
-    // (which have strict ~2s timeouts) get an instant cached PNG from R2
+    // Pre-warm OG image cache
     fetch(cleanOgPngUrl, { cache: 'no-store' }).catch(() => {});
+
+    let directBannerUrl = '';
+    if (ogBannerR2Url) {
+      if (ogBannerR2Url.startsWith('http://') || ogBannerR2Url.startsWith('https://')) {
+        directBannerUrl = ogBannerR2Url;
+      } else if (ogBannerR2Url.startsWith('/')) {
+        directBannerUrl = `${BASE_URL}${ogBannerR2Url}`;
+      } else {
+        directBannerUrl = `${BASE_URL}/${ogBannerR2Url}`;
+      }
+    }
+
+    const ogImages: Array<{
+      url: string;
+      secureUrl?: string;
+      width?: number;
+      height?: number;
+      alt?: string;
+      type?: string;
+    }> = [];
+
+    if (directBannerUrl) {
+      const isWebp = directBannerUrl.toLowerCase().endsWith('.webp');
+      ogImages.push({
+        url: directBannerUrl,
+        secureUrl: directBannerUrl,
+        width: 1200,
+        height: 630,
+        alt: post.title,
+        type: isWebp ? 'image/webp' : 'image/png',
+      });
+    }
+
+    ogImages.push({
+      url: cleanOgPngUrl,
+      secureUrl: cleanOgPngUrl,
+      width: 1200,
+      height: 630,
+      alt: post.title,
+      type: 'image/png',
+    });
 
     return {
       title: `${post.title} - Theta Indigo`,
@@ -112,16 +151,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
         description: cleanDescription,
         url: `${BASE_URL}/blog/${post.id}`,
         siteName: 'Theta Indigo Blueprint',
-        images: [
-          {
-            url: cleanOgPngUrl,
-            secureUrl: cleanOgPngUrl,
-            width: 1200,
-            height: 630,
-            alt: post.title,
-            type: 'image/png',
-          },
-        ],
+        images: ogImages,
         publishedTime: post.createdAt,
         authors: ['Theta Indigo Blueprint'],
       },
@@ -129,7 +159,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
         card: 'summary_large_image',
         title: post.title,
         description: cleanDescription,
-        images: [cleanOgPngUrl],
+        images: directBannerUrl ? [directBannerUrl, cleanOgPngUrl] : [cleanOgPngUrl],
       },
     };
   } catch (err) {
