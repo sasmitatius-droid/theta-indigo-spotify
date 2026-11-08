@@ -6,7 +6,11 @@ import {
 } from '@/lib/admin-permissions';
 import { queryD1 } from '@/lib/cloudflare-db';
 
-export const SUPER_ADMIN_EMAILS = ['tiuss168@gmail.com', 'admin@example.com'];
+export const SUPER_ADMIN_EMAILS = [
+  'tiuss168@gmail.com',
+  'creativecortex168@gmail.com',
+  'admin@example.com',
+];
 
 export function isSuperAdminEmail(email: string | null | undefined): boolean {
   if (!email) return false;

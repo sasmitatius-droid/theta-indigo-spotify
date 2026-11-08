@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getFirebaseAdminDb } from '@/lib/firebase-admin';
-import { getAuth } from 'firebase-admin/auth';
+import { verifyFirebaseIdToken } from '@/lib/auth-token';
 import { executeD1 } from '@/lib/cloudflare-db';
 import { FULL_ADMIN_PERMISSIONS } from '@/lib/admin-permissions';
 
@@ -14,15 +13,13 @@ export async function POST(request: Request) {
 
   const token = authHeader.substring(7);
   try {
-    const adminDb = getFirebaseAdminDb();
-    if (!adminDb) {
-      return NextResponse.json({ error: 'Firebase Admin not configured' }, { status: 500 });
-    }
+    const { uid, email } = await verifyFirebaseIdToken(token);
 
-    const decodedToken = await getAuth().verifyIdToken(token);
-    const { uid, email } = decodedToken;
-
-    const SUPER_ADMIN_EMAILS = ['tiuss168@gmail.com', 'admin@example.com'];
+    const SUPER_ADMIN_EMAILS = [
+      'tiuss168@gmail.com',
+      'creativecortex168@gmail.com',
+      'admin@example.com',
+    ];
     if (!email || !SUPER_ADMIN_EMAILS.includes(email.toLowerCase())) {
       return NextResponse.json({ error: 'Not a super admin' }, { status: 403 });
     }

@@ -1,5 +1,4 @@
-import { getFirebaseAdminDb } from './firebase-admin';
-import { getAuth } from 'firebase-admin/auth';
+import { verifyFirebaseIdToken } from './auth-token';
 import { queryD1 } from './cloudflare-db';
 
 export async function verifyAdminRequest(
@@ -12,16 +11,14 @@ export async function verifyAdminRequest(
 
   const token = authHeader.substring(7);
   try {
-    const adminDb = getFirebaseAdminDb();
-    if (!adminDb) {
-      return { allowed: false, error: 'Firebase Admin SDK not configured' };
-    }
-
-    const decodedToken = await getAuth().verifyIdToken(token);
-    const { uid, email } = decodedToken;
+    const { uid, email } = await verifyFirebaseIdToken(token);
 
     // Check if super admin
-    const SUPER_ADMIN_EMAILS = ['tiuss168@gmail.com', 'admin@example.com'];
+    const SUPER_ADMIN_EMAILS = [
+      'tiuss168@gmail.com',
+      'creativecortex168@gmail.com',
+      'admin@example.com',
+    ];
     if (email && SUPER_ADMIN_EMAILS.includes(email.toLowerCase())) {
       return { allowed: true, uid, email };
     }

@@ -5,9 +5,19 @@ import {
   FULL_ADMIN_PERMISSIONS,
 } from '@/lib/admin-permissions';
 
+export const SUPER_ADMIN_EMAILS = [
+  'tiuss168@gmail.com',
+  'creativecortex168@gmail.com',
+  'admin@example.com',
+];
+
+export function isSuperAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return SUPER_ADMIN_EMAILS.includes(email.toLowerCase());
+}
+
 export async function ensureSuperAdminSetup(user: User): Promise<void> {
-  const SUPER_ADMIN_EMAILS = ['tiuss168@gmail.com', 'admin@example.com'];
-  if (!user.email || !SUPER_ADMIN_EMAILS.includes(user.email.toLowerCase())) return;
+  if (!user.email || !isSuperAdminEmail(user.email)) return;
 
   try {
     const token = await (user as any).getIdToken();
@@ -29,6 +39,11 @@ export async function resolveAdminAccess(
     return { allowed: false, permissions: DEFAULT_LIMITED_PERMISSIONS };
   }
 
+  // Instant client authorization for known super admins
+  if (isSuperAdminEmail(user.email)) {
+    return { allowed: true, permissions: FULL_ADMIN_PERMISSIONS };
+  }
+
   try {
     const token = await user.getIdToken();
     const res = await fetch('/api/admin/verify', {
@@ -39,7 +54,7 @@ export async function resolveAdminAccess(
     if (!res.ok) throw new Error('API failed');
     const data = await res.json();
     return {
-      allowed: data.allowed,
+      allowed: Boolean(data.allowed),
       permissions: data.allowed ? FULL_ADMIN_PERMISSIONS : DEFAULT_LIMITED_PERMISSIONS,
     };
   } catch (err: any) {

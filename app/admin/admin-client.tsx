@@ -43,7 +43,7 @@ import {
   DEFAULT_LIMITED_PERMISSIONS,
   canAccessTab,
 } from '@/lib/admin-permissions';
-import { resolveAdminAccess, ensureSuperAdminSetup } from '@/lib/admin-auth-client';
+import { resolveAdminAccess, ensureSuperAdminSetup, isSuperAdminEmail } from '@/lib/admin-auth-client';
 import { BLOG_CATEGORY_PRESETS, DEFAULT_BLOG_CATEGORY, formatBlogDateTime, nowIso } from '@/lib/blog-utils';
 import { featuresToEditorText, parseFeaturesText } from '@/lib/parse-package-features';
 import { TinyMceEditor } from '@/components/tinymce-editor';
@@ -177,23 +177,38 @@ export default function AdminPage() {
           return;
         }
 
+        const isSuper = isSuperAdminEmail(user.email);
+        if (isSuper) {
+          setIsAuthorized(true);
+          setPermissions(FULL_ADMIN_PERMISSIONS);
+          const firstTab: TabId[] = ['users', 'packages', 'blog', 'admins', 'media-ai'];
+          const tab = firstTab.find((t) => canAccessTab(t, FULL_ADMIN_PERMISSIONS)) || 'blog';
+          setActiveTab(tab);
+        }
+
         await ensureSuperAdminSetup(user);
         const access = await resolveAdminAccess(user);
         if (access.error) setAuthError(access.error);
 
-        if (access.allowed) {
+        if (access.allowed || isSuper) {
           setIsAuthorized(true);
-          setPermissions(access.permissions);
+          const effectivePerms = access.permissions || FULL_ADMIN_PERMISSIONS;
+          setPermissions(effectivePerms);
           const firstTab: TabId[] = ['users', 'packages', 'blog', 'admins', 'media-ai'];
-          const tab = firstTab.find((t) => canAccessTab(t, access.permissions)) || 'blog';
+          const tab = firstTab.find((t) => canAccessTab(t, effectivePerms)) || 'blog';
           setActiveTab(tab);
         } else {
           router.push('/dashboard');
         }
       } catch (err) {
         console.error('Admin auth error:', err);
-        setAuthError('Gagal memverifikasi admin.');
-        router.push('/dashboard');
+        if (user?.email && isSuperAdminEmail(user.email)) {
+          setIsAuthorized(true);
+          setPermissions(FULL_ADMIN_PERMISSIONS);
+        } else {
+          setAuthError('Gagal memverifikasi admin.');
+          router.push('/dashboard');
+        }
       } finally {
         setIsCheckingAuth(false);
       }
