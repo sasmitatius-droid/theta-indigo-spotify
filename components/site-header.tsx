@@ -4,9 +4,12 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X, Shield } from 'lucide-react';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
-import { isSuperAdminEmail } from '@/lib/admin-auth-client';
+
+const SUPER_ADMIN_EMAILS = [
+  'tiuss168@gmail.com',
+  'creativecortex168@gmail.com',
+  'admin@example.com',
+];
 
 const SpotifyIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -16,19 +19,38 @@ const SpotifyIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
 
 export function SiteHeader() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
-    return onAuthStateChanged(auth, (user) => {
-      setCurrentUser(user);
-      if (user?.email && isSuperAdminEmail(user.email)) {
-        setIsAdmin(true);
-      } else {
-        setIsAdmin(false);
-      }
-    });
+    let unsubscribe: (() => void) | undefined;
+
+    // Dynamically import Firebase Auth on the client side only
+    // to avoid SSR crashes (e.g. ReferenceError: WeakRef is not defined) in Cloudflare Workers
+    Promise.all([
+      import('@/lib/firebase'),
+      import('firebase/auth'),
+    ])
+      .then(([{ auth }, { onAuthStateChanged }]) => {
+        unsubscribe = onAuthStateChanged(auth, (user) => {
+          if (user) {
+            setIsLoggedIn(true);
+            const email = (user.email || '').toLowerCase();
+            setIsAdmin(SUPER_ADMIN_EMAILS.includes(email));
+          } else {
+            setIsLoggedIn(false);
+            setIsAdmin(false);
+          }
+        });
+      })
+      .catch((err) => {
+        console.warn('SiteHeader auth load error:', err);
+      });
+
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
   }, []);
 
   return (
@@ -85,7 +107,7 @@ export function SiteHeader() {
             </Link>
           )}
 
-          {currentUser ? (
+          {isLoggedIn ? (
             <Link
               href="/dashboard"
               className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold transition-colors text-xs shadow-sm"
@@ -173,7 +195,7 @@ export function SiteHeader() {
             </Link>
           )}
 
-          {currentUser ? (
+          {isLoggedIn ? (
             <Link
               href="/dashboard"
               className="py-2.5 text-center bg-slate-900 text-white font-bold rounded-xl hover:bg-slate-800 transition-colors mt-1"
