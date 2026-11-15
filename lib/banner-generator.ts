@@ -279,6 +279,37 @@ function isValidImageBuffer(buf: Buffer): boolean {
   return false;
 }
 
+/**
+ * Check if buffer is already WebP format
+ */
+function isWebPBuffer(buf: Buffer): boolean {
+  // WebP: RIFF ????WEBP
+  return (
+    buf.length >= 12 &&
+    buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
+    buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
+  );
+}
+
+/**
+ * Konversi buffer gambar (JPEG/PNG/WebP) ke WebP kualitas 80% menggunakan sharp.
+ * Hanya dijalankan di build/Node.js environment (bukan di Cloudflare Workers runtime).
+ * Di Workers, gambar dari Pollinations sudah dikirim sebagai WebP secara default.
+ */
+async function convertToWebP(input: Buffer): Promise<Buffer> {
+  if (isWebPBuffer(input)) {
+    return input; // Sudah WebP, skip konversi
+  }
+  try {
+    // sharp hanya tersedia di Node.js (build/local), bukan di Cloudflare Workers runtime
+    const sharp = (await import('sharp')).default;
+    return await sharp(input).webp({ quality: 80 }).toBuffer();
+  } catch {
+    // Jika sharp tidak tersedia (Cloudflare Workers runtime), kembalikan buffer asli
+    return input;
+  }
+}
+
 async function fetchImageBufferFromPollinations(
   prompt: string,
   width: number,
@@ -292,7 +323,8 @@ async function fetchImageBufferFromPollinations(
   for (const model of modelsToAttempt) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       const seed = Math.floor(Math.random() * 1000000);
-      const pollinationsUrl = `${POLLINATIONS_BASE_URL}/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=${model}&nologo=true&seed=${seed}`;
+      // Tambahkan output=webp agar Pollinations mengirim WebP langsung
+      const pollinationsUrl = `${POLLINATIONS_BASE_URL}/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=${model}&nologo=true&seed=${seed}&output=webp`;
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 20000); // 20s timeout per image
@@ -386,22 +418,26 @@ export async function generateAndUploadArticleBanners(
   // 1. Generate Landscape (16:9)
   try {
     const landscapePrompt = buildBannerPrompt(title, category, excerpt, content);
-    const { buffer: origBuffer, contentType } = await fetchImageBufferFromPollinations(landscapePrompt, 1200, 675);
+    const { buffer: origBuffer } = await fetchImageBufferFromPollinations(landscapePrompt, 1200, 675);
 
     const r2KeyLandscape = `article-banners/${articleId}-landscape.webp`;
     const r2KeyLegacy = `article-banners/${articleId}.webp`;
     const r2KeyPortrait = `article-banners/${articleId}-portrait.webp`;
 
-    // Save landscape & legacy keys
-    await saveToR2Buffer(r2KeyLandscape, origBuffer, contentType);
-    await saveToR2Buffer(r2KeyLegacy, origBuffer, contentType);
-    imageUrlLandscape = `${R2_PUBLIC_URL}/${r2KeyLandscape}`;
-    console.log(`✅ AI Landscape Banner saved to R2: ${imageUrlLandscape}`);
+    // Konversi ke WebP quality 80 (dengan fallback graceful jika sharp tidak tersedia di Workers)
+    const webpBuffer = await convertToWebP(origBuffer);
+    const finalContentType = 'image/webp';
 
-    // Save portrait banner immediately from the pristine buffer (no extra network latency or rate limit)
-    await saveToR2Buffer(r2KeyPortrait, origBuffer, contentType);
+    // Save landscape & legacy keys
+    await saveToR2Buffer(r2KeyLandscape, webpBuffer, finalContentType);
+    await saveToR2Buffer(r2KeyLegacy, webpBuffer, finalContentType);
+    imageUrlLandscape = `${R2_PUBLIC_URL}/${r2KeyLandscape}`;
+    console.log(`✅ AI Landscape Banner saved to R2 (WebP): ${imageUrlLandscape}`);
+
+    // Save portrait banner immediately from the same buffer (no extra network latency)
+    await saveToR2Buffer(r2KeyPortrait, webpBuffer, finalContentType);
     imageUrlPortrait = `${R2_PUBLIC_URL}/${r2KeyPortrait}`;
-    console.log(`✅ AI Portrait Banner saved to R2: ${imageUrlPortrait}`);
+    console.log(`✅ AI Portrait Banner saved to R2 (WebP): ${imageUrlPortrait}`);
   } catch (err: any) {
     console.warn(`⚠️ AI banner generation failed:`, err?.message || err);
   }

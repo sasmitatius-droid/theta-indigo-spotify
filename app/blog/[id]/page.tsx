@@ -27,6 +27,27 @@ interface BlogPost {
 }
 
 export const dynamic = 'force-dynamic';
+const SITE_URL = BASE_URL;
+
+function buildBlogOgImageUrl(post: BlogPost, description: string) {
+  const version = post.createdAt || description || post.title;
+  const bannerR2Url = post.imageUrlLandscape || post.bannerR2Url || '';
+  return `${SITE_URL}/api/og?title=${encodeURIComponent(post.title)}&description=${encodeURIComponent(
+    description.slice(0, 140)
+  )}&category=${encodeURIComponent(post.category)}${
+    bannerR2Url ? `&bannerR2Url=${encodeURIComponent(bannerR2Url)}` : ''
+  }&format=landscape&v=${encodeURIComponent(version)}`;
+}
+
+function toAbsoluteUrl(url: string) {
+  if (!url) return '';
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  return url.startsWith('/') ? `${SITE_URL}${url}` : `${SITE_URL}/${url}`;
+}
+
+function getSingleSearchParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
 
 async function getBlogPost(idOrSlug: string): Promise<BlogPost | null> {
   try {
@@ -72,7 +93,13 @@ async function getBlogPost(idOrSlug: string): Promise<BlogPost | null> {
   }
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: { id: string };
+  searchParams?: { [key: string]: string | string[] | undefined };
+}): Promise<Metadata> {
   try {
     const post = await getBlogPost(params.id);
     if (!post) {
@@ -81,33 +108,19 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
       };
     }
 
-    const BASE_URL = 'https://www.indigoblueprint.my.id';
     const cleanDescription = (post.excerpt || 'Baca artikel spiritual selengkapnya di Theta Indigo Blueprint.')
       .replace(/<[^>]*>/g, '')
       .slice(0, 155);
 
-    const ogBannerR2Url = post.imageUrlLandscape || post.bannerR2Url || '';
-
-    // The composite 2-column PNG image
-    const cleanOgPngUrl = `${BASE_URL}/api/og?title=${encodeURIComponent(
-      post.title
-    )}&description=${encodeURIComponent(cleanDescription)}&category=${encodeURIComponent(
-      post.category
-    )}&bannerR2Url=${encodeURIComponent(ogBannerR2Url)}&icon=${encodeURIComponent(post.icon)}&bg=${post.bg}`;
+    const cleanOgPngUrl = buildBlogOgImageUrl(post, cleanDescription);
+    const facebookVersion = getSingleSearchParam(searchParams?.fbv);
+    const canonicalUrl = `${SITE_URL}/blog/${post.id}`;
+    const socialUrl = facebookVersion
+      ? `${canonicalUrl}?fbv=${encodeURIComponent(facebookVersion)}`
+      : canonicalUrl;
 
     // Pre-warm OG image cache
     fetch(cleanOgPngUrl, { cache: 'no-store' }).catch(() => {});
-
-    let directBannerUrl = '';
-    if (ogBannerR2Url) {
-      if (ogBannerR2Url.startsWith('http://') || ogBannerR2Url.startsWith('https://')) {
-        directBannerUrl = ogBannerR2Url;
-      } else if (ogBannerR2Url.startsWith('/')) {
-        directBannerUrl = `${BASE_URL}${ogBannerR2Url}`;
-      } else {
-        directBannerUrl = `${BASE_URL}/${ogBannerR2Url}`;
-      }
-    }
 
     const ogImages: Array<{
       url: string;
@@ -117,18 +130,6 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
       alt?: string;
       type?: string;
     }> = [];
-
-    if (directBannerUrl) {
-      const isWebp = directBannerUrl.toLowerCase().endsWith('.webp');
-      ogImages.push({
-        url: directBannerUrl,
-        secureUrl: directBannerUrl,
-        width: 1200,
-        height: 630,
-        alt: post.title,
-        type: isWebp ? 'image/webp' : 'image/png',
-      });
-    }
 
     ogImages.push({
       url: cleanOgPngUrl,
@@ -143,13 +144,13 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
       title: `${post.title} - Theta Indigo`,
       description: cleanDescription,
       alternates: {
-        canonical: `${BASE_URL}/blog/${post.id}`,
+        canonical: canonicalUrl,
       },
       openGraph: {
         type: 'article',
         title: post.title,
         description: cleanDescription,
-        url: `${BASE_URL}/blog/${post.id}`,
+        url: socialUrl,
         siteName: 'Theta Indigo Blueprint',
         images: ogImages,
         publishedTime: post.createdAt,
@@ -159,7 +160,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
         card: 'summary_large_image',
         title: post.title,
         description: cleanDescription,
-        images: directBannerUrl ? [directBannerUrl, cleanOgPngUrl] : [cleanOgPngUrl],
+        images: [cleanOgPngUrl],
       },
     };
   } catch (err) {
@@ -190,32 +191,12 @@ export default async function BlogArticlePage({ params }: { params: { id: string
       );
     }
 
-    const BASE_URL = 'https://www.indigoblueprint.my.id';
-    const articleUrl = `${BASE_URL}/blog/${post.id}`;
-    
     const rawBanner = post.imageUrlLandscape || post.bannerR2Url || '';
     const cacheBuster = post.createdAt ? `?v=${encodeURIComponent(post.createdAt)}` : '';
     const portraitBannerSrc = post.imageUrlPortrait ? (post.imageUrlPortrait.includes('?') ? post.imageUrlPortrait : `${post.imageUrlPortrait}${cacheBuster}`) : undefined;
 
-    // 2-Column Banner URL (Left: Logo, Category, Title, Excerpt; Right: Visual Image)
-    // Must be an ABSOLUTE URL — Facebook's crawler cannot resolve relative URLs
-    const ogBanner2ColumnUrl = `${BASE_URL}/api/og?title=${encodeURIComponent(
-      post.title
-    )}&description=${encodeURIComponent(
-      (post.excerpt || post.title).slice(0, 140)
-    )}&category=${encodeURIComponent(post.category)}&bannerR2Url=${encodeURIComponent(rawBanner)}`;
-
-    // Absolute banner URL for structured data (JSON-LD): prefer direct banner, fallback to composite OG URL
-    let absoluteBannerForSchema = ogBanner2ColumnUrl;
-    if (rawBanner) {
-      if (rawBanner.startsWith('http://') || rawBanner.startsWith('https://')) {
-        absoluteBannerForSchema = rawBanner;
-      } else if (rawBanner.startsWith('/')) {
-        absoluteBannerForSchema = `${BASE_URL}${rawBanner}`;
-      } else {
-        absoluteBannerForSchema = `${BASE_URL}/${rawBanner}`;
-      }
-    }
+    const ogBanner2ColumnUrl = buildBlogOgImageUrl(post, (post.excerpt || post.title).slice(0, 140));
+    const absoluteBannerForSchema = toAbsoluteUrl(rawBanner) || ogBanner2ColumnUrl;
 
     // JSON-LD Structured Data
     const blogArticleSchemas = [
@@ -236,14 +217,14 @@ export default async function BlogArticlePage({ params }: { params: { id: string
     ];
 
     return (
-      <main className="min-h-screen bg-slate-950 text-white pb-24 selection:bg-indigo-500 selection:text-white">
+      <main className="min-h-screen bg-slate-950 text-white pb-24 selection:bg-indigo-500 selection:text-white overflow-x-hidden">
         {/* JSON-LD Structured Data */}
         <JsonLd data={blogArticleSchemas} />
 
         {/* Background glow effects */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[300px] rounded-full bg-indigo-650/10 blur-[100px] pointer-events-none" />
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-[600px] h-[300px] rounded-full bg-indigo-650/10 blur-[100px] pointer-events-none" />
 
-        <article className="max-w-3xl mx-auto px-4 pt-10 md:pt-16 space-y-8 relative z-10">
+        <article className="max-w-3xl mx-auto px-4 pt-10 md:pt-16 space-y-8 relative z-10 overflow-x-hidden">
           <Link
             href="/blog"
             className="inline-flex items-center text-sm text-indigo-400 hover:text-indigo-300 font-semibold transition-colors mb-2"
@@ -269,7 +250,7 @@ export default async function BlogArticlePage({ params }: { params: { id: string
             <div className="banner aspect-[1200/630] w-full overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 relative flex items-center justify-center shadow-2xl">
               <img
                 className="banner-background w-full h-full object-cover object-center absolute inset-0 z-0"
-                src={`/api/og?title=${encodeURIComponent(post.title)}&description=${encodeURIComponent((post.excerpt || post.title).slice(0, 140))}&category=${encodeURIComponent(post.category)}&bannerR2Url=${encodeURIComponent(rawBanner)}`}
+                src={ogBanner2ColumnUrl}
                 alt={post.title}
               />
             </div>
