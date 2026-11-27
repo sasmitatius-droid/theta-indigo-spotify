@@ -327,7 +327,7 @@ async function fetchImageBufferFromPollinations(
       const pollinationsUrl = `${POLLINATIONS_BASE_URL}/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=${model}&nologo=true&seed=${seed}&output=webp`;
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 20000); // 20s timeout per image
+      const timeoutId = setTimeout(() => controller.abort(), 27000); // 27s timeout per image
 
       try {
         const imageRes = await fetch(pollinationsUrl, {
@@ -342,19 +342,10 @@ async function fetchImageBufferFromPollinations(
 
         if (!imageRes.ok) {
           if (imageRes.status === 402) {
-            const rawBody = await imageRes.text();
-            let retrySec = 45;
-            const headerRetry = imageRes.headers.get('retry-after');
-            if (headerRetry) retrySec = parseInt(headerRetry, 10);
-            if (!retrySec) {
-              const match = rawBody.match(/Retry after (\d+)s/i);
-              if (match) retrySec = parseInt(match[1], 10);
-            }
-            retrySec = Math.min(Math.max(retrySec, 1), 50);
-
-            console.warn(`[Pollinations] Rate limit reached. Waiting ${retrySec + 2}s for cooldown...`);
-            await new Promise((r) => setTimeout(r, (retrySec + 2) * 1000));
-            continue; // Retry with next iteration
+            // Jangan tunggu di dalam request (akan menyebabkan Cloudflare Workers timeout).
+            // Lempar error langsung agar cron berikutnya bisa mencoba kembali.
+            console.warn(`[Pollinations] Rate limited (402). Skipping — will retry on next cron cycle.`);
+            throw new Error('POLLINATIONS_RATE_LIMITED: HTTP 402. Cron berikutnya akan retry otomatis.');
           }
           throw new Error(`Pollinations API error HTTP ${imageRes.status}`);
         }
@@ -384,19 +375,74 @@ async function fetchImageBufferFromPollinations(
         clearTimeout(timeoutId);
         lastError = err;
         console.warn(`⚠️ Pollinations attempt ${attempt} (model: ${model}) failed:`, err?.message || err);
+        if (err?.message?.includes('POLLINATIONS_RATE_LIMITED')) {
+          break; // Langsung hentikan retry Pollinations agar cepat fallback ke Workers AI
+        }
         if (attempt < 2) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
         }
       }
+    }
+    if (lastError?.message?.includes('POLLINATIONS_RATE_LIMITED')) {
+      break;
     }
   }
 
   throw lastError || new Error('Failed to fetch image buffer from Pollinations');
 }
 
+/**
+ * Backup generator menggunakan Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)
+ * Memanfaatkan AI binding (env.AI) tanpa API key tambahan (gratis 10.000 Neurons/hari).
+ */
+async function fetchImageBufferFromCloudflareAI(
+  prompt: string
+): Promise<{ buffer: Buffer; contentType: string }> {
+  const { getCloudflareContext } = await import('@opennextjs/cloudflare');
+  const cf = await getCloudflareContext({ async: true });
+  const ai = (cf?.env as any)?.AI;
+
+  if (!ai || typeof ai.run !== 'function') {
+    throw new Error('Cloudflare Workers AI binding (env.AI) tidak tersedia pada runtime ini');
+  }
+
+  console.log('🤖 [Workers AI Fallback] Generating banner dengan @cf/black-forest-labs/flux-1-schnell...');
+  const safePrompt = prompt.slice(0, 2000);
+  const result = await ai.run('@cf/black-forest-labs/flux-1-schnell', {
+    prompt: safePrompt,
+    steps: 4,
+  });
+
+  let buffer: Buffer;
+  if (result && typeof result === 'object' && typeof (result as any).image === 'string') {
+    buffer = Buffer.from((result as any).image, 'base64');
+  } else if (result instanceof ReadableStream) {
+    const ab = await new Response(result).arrayBuffer();
+    buffer = Buffer.from(ab);
+  } else if (result instanceof Uint8Array || result instanceof ArrayBuffer) {
+    buffer = Buffer.from(result as any);
+  } else {
+    throw new Error('Workers AI mengembalikan format respons yang tidak dikenali');
+  }
+
+  if (!isValidImageBuffer(buffer)) {
+    throw new Error(`Workers AI mengembalikan buffer gambar tidak valid (${buffer.length} bytes)`);
+  }
+
+  const detectedContentType =
+    buffer[0] === 0xff && buffer[1] === 0xd8
+      ? 'image/jpeg'
+      : buffer[0] === 0x89
+      ? 'image/png'
+      : 'image/webp';
+
+  return { buffer, contentType: detectedContentType };
+}
+
 export interface DualBannerResult {
   imageUrlLandscape: string | null;
   imageUrlPortrait: string | null;
+  error?: string;
 }
 
 /**
@@ -414,11 +460,24 @@ export async function generateAndUploadArticleBanners(
 
   let imageUrlLandscape: string | null = null;
   let imageUrlPortrait: string | null = null;
+  let errorMsg: string | undefined;
 
-  // 1. Generate Landscape (16:9)
+  // 1. Generate Landscape (16:9) — Pollinations utama, Cloudflare Workers AI sebagai backup
   try {
     const landscapePrompt = buildBannerPrompt(title, category, excerpt, content);
-    const { buffer: origBuffer } = await fetchImageBufferFromPollinations(landscapePrompt, 1200, 675);
+    let origBuffer: Buffer;
+    try {
+      const res = await fetchImageBufferFromPollinations(landscapePrompt, 1200, 675);
+      origBuffer = res.buffer;
+    } catch (pollinationsErr: any) {
+      console.warn(`⚠️ Pollinations gagal (${pollinationsErr?.message}), beralih ke Cloudflare Workers AI...`);
+      try {
+        const fallbackRes = await fetchImageBufferFromCloudflareAI(landscapePrompt);
+        origBuffer = fallbackRes.buffer;
+      } catch (cfAiErr: any) {
+        throw new Error(`Pollinations: ${pollinationsErr?.message} | Workers AI: ${cfAiErr?.message}`);
+      }
+    }
 
     const r2KeyLandscape = `article-banners/${articleId}-landscape.webp`;
     const r2KeyLegacy = `article-banners/${articleId}.webp`;
@@ -439,10 +498,11 @@ export async function generateAndUploadArticleBanners(
     imageUrlPortrait = `${R2_PUBLIC_URL}/${r2KeyPortrait}`;
     console.log(`✅ AI Portrait Banner saved to R2 (WebP): ${imageUrlPortrait}`);
   } catch (err: any) {
-    console.warn(`⚠️ AI banner generation failed:`, err?.message || err);
+    errorMsg = err?.message || String(err);
+    console.warn(`⚠️ AI banner generation failed:`, errorMsg);
   }
 
-  return { imageUrlLandscape, imageUrlPortrait };
+  return { imageUrlLandscape, imageUrlPortrait, error: errorMsg };
 }
 
 /**

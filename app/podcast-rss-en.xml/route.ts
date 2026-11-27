@@ -1,5 +1,5 @@
 import { queryD1 } from '@/lib/cloudflare-db';
-import { getR2PodcastAudioMap } from '@/lib/r2-client';
+import { getR2PodcastAudioMap, normalizeR2Url } from '@/lib/r2-client';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -137,8 +137,8 @@ export async function GET() {
 
   try {
     const [blogs, r2AudioMap] = await Promise.all([
-      queryD1<{ id: string; title: string; excerpt: string; category: string; createdAt: string }>(
-        'SELECT id, title, excerpt, category, createdAt FROM blogs WHERE published = 1 OR status = ? ORDER BY createdAt DESC LIMIT 120',
+      queryD1<{ id: string; title: string; excerpt: string; category: string; createdAt: string; bannerR2Url?: string; imageUrlLandscape?: string }>(
+        'SELECT id, title, excerpt, category, createdAt, bannerR2Url, imageUrlLandscape FROM blogs WHERE published = 1 OR status = ? ORDER BY createdAt DESC LIMIT 120',
         ['published']
       ),
       getR2PodcastAudioMap(),
@@ -168,6 +168,12 @@ export async function GET() {
         const audioLength = r2Audio.length;
         const duration = estimateDuration(parseInt(audioLength, 10));
 
+        const rawBanner = blog.imageUrlLandscape || blog.bannerR2Url || '';
+        const normalizedBanner = rawBanner ? normalizeR2Url(rawBanner) : '';
+        const episodeImageUrl = normalizedBanner
+          ? `${baseUrl}/api/og?title=${encodeURIComponent(enTitle)}&description=${encodeURIComponent((enExcerpt || '').slice(0, 120))}&category=${encodeURIComponent(enCategory)}&bannerR2Url=${encodeURIComponent(normalizedBanner)}&format=square&v=${encodeURIComponent(blog.createdAt || blog.id)}`
+          : `${baseUrl}/logo.png`;
+
         return `
     <item>
       <title>${escapeXml(enTitle)}</title>
@@ -181,14 +187,14 @@ export async function GET() {
       <itunes:summary>${escapeXml(enExcerpt)}</itunes:summary>
       <itunes:duration>${duration}</itunes:duration>
       <itunes:explicit>false</itunes:explicit>
-      <itunes:image href="${baseUrl}/logo.png" />
+      <itunes:image href="${escapeXml(episodeImageUrl)}" />
     </item>`;
       })
     );
 
     const itemsXml = itemsXmlArr.join('');
 
-    const rssXml = `<?xml version="1.0" encoding="UTF-8" ?>
+    const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
 <channel>
   <title>Theta Indigo Podcast (English Edition)</title>

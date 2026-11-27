@@ -8,16 +8,29 @@ const PODCAST_DESCRIPTION =
   'kearifan lokal Jawa, Bazi, Chakra & Aura, dan perjalanan jiwa. ' +
   'Dipersembahkan oleh Theta Indigo Blueprint — panduan jiwa modern.';
 const PODCAST_AUTHOR  = 'Theta Indigo';
-const PODCAST_EMAIL   = 'timotiusfamily@gmail.com';
-const PODCAST_WEBSITE = 'https://theta-indigo-blueprint.vercel.app';
+const PODCAST_EMAIL   = 'sasmitatius@gmail.com';
+const PODCAST_WEBSITE = 'https://www.indigoblueprint.my.id';
 const PODCAST_LANG    = 'id';
 
-const R2_PUBLIC_URL = (
-  process.env.R2_PUBLIC_URL ||
-  'https://pub-3dfac1ebd38a458faff5626cae902ad2.r2.dev'
-).replace(/\/$/, '');
+const rawR2Url = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
+const R2_PUBLIC_URL =
+  !rawR2Url || rawR2Url.includes('.r2.dev')
+    ? `${PODCAST_WEBSITE}/api/r2`
+    : rawR2Url;
 
 const COVER_URL = `${R2_PUBLIC_URL}/podcast/cover.png`;
+
+function toPublicR2Url(url: string): string {
+  if (!url) return '';
+  if (url.includes('.r2.dev/')) {
+    const key = url.split('.r2.dev/')[1];
+    return `${R2_PUBLIC_URL}/${key}`;
+  }
+  if (url.startsWith('/api/r2/')) {
+    return `${PODCAST_WEBSITE}${url}`;
+  }
+  return url;
+}
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -37,6 +50,12 @@ function toRfc2822(iso: string): string {
 import { formatDuration } from './tts-service';
 
 function buildItem(ep: PodcastEpisode): string {
+  const safeMp3Url = toPublicR2Url(ep.mp3Url);
+  const rawBanner = ep.bannerUrl || (ep.articleId ? `/api/r2/article-banners/${ep.articleId}-landscape.webp` : '');
+  const episodeImageUrl = rawBanner
+    ? `${PODCAST_WEBSITE}/api/og?title=${encodeURIComponent(ep.title)}&description=${encodeURIComponent((ep.excerpt || '').slice(0, 120))}&category=${encodeURIComponent(ep.category || 'Spiritualitas')}&bannerR2Url=${encodeURIComponent(toPublicR2Url(rawBanner))}&format=square&v=${encodeURIComponent(ep.articleId || ep.id)}`
+    : COVER_URL;
+
   return `
     <item>
       <title>${xmlEscape(ep.title)}</title>
@@ -44,7 +63,7 @@ function buildItem(ep: PodcastEpisode): string {
       <itunes:summary>${xmlEscape(ep.excerpt || ep.title)}</itunes:summary>
       <itunes:author>${xmlEscape(PODCAST_AUTHOR)}</itunes:author>
       <enclosure
-        url="${xmlEscape(ep.mp3Url)}"
+        url="${xmlEscape(safeMp3Url)}"
         length="${ep.fileSizeBytes}"
         type="audio/mpeg"/>
       <guid isPermaLink="false">theta-indigo-ep-${xmlEscape(ep.id)}</guid>
@@ -53,6 +72,7 @@ function buildItem(ep: PodcastEpisode): string {
       <itunes:explicit>no</itunes:explicit>
       <itunes:episodeType>full</itunes:episodeType>
       <itunes:subtitle>${xmlEscape(ep.category)}</itunes:subtitle>
+      <itunes:image href="${xmlEscape(episodeImageUrl)}"/>
     </item>`;
 }
 

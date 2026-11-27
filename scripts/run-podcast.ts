@@ -72,6 +72,8 @@ interface D1Row {
   excerpt: string | null;
   category: string;
   contentR2Path: string | null;
+  bannerR2Url?: string | null;
+  imageUrlLandscape?: string | null;
 }
 
 interface Article {
@@ -80,6 +82,7 @@ interface Article {
   excerpt: string;
   content: string;
   category: string;
+  bannerUrl?: string;
 }
 
 // ─── Cloudflare D1 helper ──────────────────────────────────────────────────────
@@ -148,7 +151,7 @@ async function fetchLatestArticle(): Promise<Article> {
   console.log('🔍 Searching D1 for the latest published article...');
 
   const rows = await queryD1(
-    `SELECT id, title, excerpt, category, contentR2Path
+    `SELECT id, title, excerpt, category, contentR2Path, bannerR2Url, imageUrlLandscape
      FROM blogs
      WHERE status = 'published' OR published = 1
      ORDER BY createdAt DESC
@@ -174,6 +177,7 @@ async function fetchLatestArticle(): Promise<Article> {
     excerpt: row.excerpt ?? '',
     content: content || (row.excerpt ?? row.title),
     category: row.category,
+    bannerUrl: row.imageUrlLandscape || row.bannerR2Url || undefined,
   };
 }
 
@@ -219,7 +223,7 @@ async function main(): Promise<void> {
   console.log(`⏰  Start: ${new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`);
   console.log('─'.repeat(60));
 
-  let selectedCategory = 'Umum';
+  let selectedCategory = 'Spiritualitas';
 
   try {
     // ── Step 1 & 2: Fetch latest article from D1 ─────────────────────────
@@ -287,6 +291,7 @@ async function main(): Promise<void> {
       publishedAt:   now.toISOString(),
       expiresAt:     expiresAt.toISOString(),
       articleId:     article.id,
+      ...(article.bannerUrl ? { bannerUrl: article.bannerUrl } : {}),
     };
 
     console.log('\n💾 Step 7 — Saving episode to Firestore...');

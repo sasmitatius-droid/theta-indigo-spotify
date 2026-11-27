@@ -1,12 +1,18 @@
 /**
  * /api/cron/generate-banner
  *
- * Endpoint khusus untuk generate + upload banner AI ke R2 dan update D1.
- * Dipanggil secara fire-and-forget dari cron generate-blog setelah artikel tersimpan.
- * Berjalan terpisah dari cron utama sehingga tidak terkena timeout Worker.
+ * Endpoint untuk generate + upload banner AI ke R2 dan update D1.
+ *
+ * Mode 1 — Spesifik (dengan ?id=...):
+ *   Langsung generate banner untuk artikel tertentu.
+ *
+ * Mode 2 — Scan Otomatis (tanpa ?id):
+ *   Mencari 1 artikel paling baru yang belum punya banner, lalu generate.
+ *   Cocok dipanggil dari cron-job.org setiap 15-20 menit.
+ *   Setiap pemanggilan hanya proses 1 artikel agar tidak melebihi timeout Cloudflare Workers.
  *
  * Method: GET atau POST
- * Query param: ?id=<articleId>&secret=<CRON_SECRET>
+ * Query param: ?secret=<CRON_SECRET> (wajib) dan opsional ?id=<articleId>
  */
 
 import { NextResponse } from 'next/server';
@@ -42,13 +48,40 @@ async function handleRequest(request: Request) {
     }
   }
 
-  const articleId = searchParams.get('id');
+  let articleId = searchParams.get('id') || null;
+
+  // ─── Mode Scan Otomatis (tanpa ?id) ──────────────────────────────────────────
   if (!articleId) {
-    return NextResponse.json({ error: 'Missing required param: id' }, { status: 400 });
+    console.log('[generate-banner] Scan mode: mencari artikel tanpa banner...');
+    let scanRows: Array<{ id: string }> = [];
+    try {
+      scanRows = await queryD1<{ id: string }>(
+        `SELECT id FROM blogs
+         WHERE (bannerR2Url IS NULL OR bannerR2Url = '' OR imageUrlLandscape IS NULL OR imageUrlLandscape = '')
+         AND (status = 'published' OR published = 1)
+         ORDER BY createdAt DESC
+         LIMIT 1`,
+        []
+      );
+    } catch (err: any) {
+      return NextResponse.json({ error: `D1 scan error: ${err.message}` }, { status: 500 });
+    }
+
+    if (scanRows.length === 0) {
+      console.log('[generate-banner] ✅ Semua artikel sudah punya banner.');
+      return NextResponse.json({
+        success: true,
+        skipped: true,
+        message: 'Semua artikel sudah memiliki banner AI. Tidak ada yang perlu di-generate.',
+      });
+    }
+
+    articleId = scanRows[0].id;
+    console.log(`[generate-banner] Scan mode: akan generate banner untuk artikel ${articleId}`);
   }
 
-  // Ambil data artikel dari D1
-  let article: { id: string; title: string; category: string; excerpt?: string } | null = null;
+  // ─── Ambil Data Artikel dari D1 ──────────────────────────────────────────────
+  let article: { id: string; title: string; category: string; excerpt: string } | null = null;
   try {
     const rows = await queryD1<{ id: string; title: string; category: string; excerpt: string }>(
       `SELECT id, title, category, excerpt FROM blogs WHERE id = ? LIMIT 1`,
@@ -63,10 +96,10 @@ async function handleRequest(request: Request) {
     return NextResponse.json({ error: `Article not found: ${articleId}` }, { status: 404 });
   }
 
-  console.log(`🎨 [generate-banner] Generating banner for article: "${article.title}" (${article.id})`);
+  console.log(`🎨 [generate-banner] Generating banner for: "${article.title}" (${article.id})`);
 
+  // ─── Generate Banner ──────────────────────────────────────────────────────────
   try {
-    // Generate & upload banner ke R2
     const banners = await generateAndUploadArticleBanners(
       article.id,
       article.title,
@@ -75,21 +108,23 @@ async function handleRequest(request: Request) {
     );
 
     if (!banners.imageUrlLandscape && !banners.imageUrlPortrait) {
-      console.warn(`[generate-banner] No banner generated for article ${article.id}`);
+      console.warn(`[generate-banner] No banner generated for article ${article.id}: ${banners.error || 'unknown'}`);
       return NextResponse.json({
         success: false,
-        message: 'Banner generation returned empty result (Pollinations may be down or rate-limited)',
+        message: 'Banner generation returned empty result (Pollinations may be down or rate-limited). Cron berikutnya akan retry otomatis.',
+        error: banners.error || null,
         articleId,
+        retryOnNextCycle: true,
       });
     }
 
-    // Update D1 dengan URL banner
+    // Update D1 dengan URL banner baru
     const landscapeUrl = banners.imageUrlLandscape;
     const portraitUrl = banners.imageUrlPortrait;
     const bannerR2Url = landscapeUrl || portraitUrl;
 
     await executeD1(
-      `UPDATE blogs 
+      `UPDATE blogs
        SET bannerR2Url = COALESCE(?, bannerR2Url),
            imageUrlLandscape = COALESCE(?, imageUrlLandscape),
            imageUrlPortrait = COALESCE(?, imageUrlPortrait)
@@ -108,11 +143,23 @@ async function handleRequest(request: Request) {
       message: 'Banner AI berhasil di-generate dan disimpan ke R2 + D1.',
     });
   } catch (err: any) {
-    console.error(`❌ [generate-banner] Failed for article ${article.id}:`, err.message);
+    const isRateLimit = err.message?.includes('POLLINATIONS_RATE_LIMITED');
+    console.warn(`${isRateLimit ? '⏳' : '❌'} [generate-banner] ${isRateLimit ? 'Rate limited' : 'Failed'} for article ${article.id}:`, err.message);
+
     return NextResponse.json(
-      { success: false, error: err.message, articleId },
-      { status: 500 }
+      {
+        success: false,
+        rateLimited: isRateLimit,
+        error: err.message,
+        articleId,
+        retryOnNextCycle: true,
+        message: isRateLimit
+          ? 'Pollinations sedang rate-limited. Cron berikutnya (15-20 menit) akan retry otomatis.'
+          : 'Banner generation gagal. Cron berikutnya akan retry.',
+      },
+      { status: isRateLimit ? 429 : 500 }
     );
   }
 }
+
 

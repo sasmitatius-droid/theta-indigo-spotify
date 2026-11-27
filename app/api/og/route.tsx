@@ -1,14 +1,9 @@
 import { ImageResponse } from 'next/og';
 import { NextRequest } from 'next/server';
-import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
-import sharp from 'sharp';
-import { saveToR2Buffer, s3Client, R2_BUCKET_NAME } from '@/lib/r2-client';
-import { GetObjectCommand } from '@aws-sdk/client-s3';
+import { saveToR2Buffer, getFromR2Buffer, R2_BUCKET_NAME } from '@/lib/r2-client';
 import { generateImagePrompt } from '@/lib/banner-generator';
 
-export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // Category accent colors (for colored pill badge only)
@@ -30,12 +25,13 @@ function getCategoryColor(category: string): string {
   return CATEGORY_COLORS.default;
 }
 
-function getLogoBase64(): string {
+async function getLogoBase64(): Promise<string> {
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.indigoblueprint.my.id').replace(/\/$/, '');
   try {
-    const logoPath = path.join(process.cwd(), 'public', 'logo-indigo.png');
-    if (fs.existsSync(logoPath)) {
-      const logoBuf = fs.readFileSync(logoPath);
-      return `data:image/png;base64,${logoBuf.toString('base64')}`;
+    const res = await fetch(`${baseUrl}/logo-indigo.png`, { cache: 'force-cache' });
+    if (res.ok) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      return `data:image/png;base64,${buf.toString('base64')}`;
     }
   } catch (err) {
     console.warn('Failed to load logo-indigo.png:', err);
@@ -45,20 +41,17 @@ function getLogoBase64(): string {
 
 async function getCachedPngFromR2(key: string): Promise<Buffer | null> {
   try {
-    const res = await s3Client.send(
-      new GetObjectCommand({
-        Bucket: R2_BUCKET_NAME,
-        Key: key,
-      })
-    );
-    const byteArray = await res.Body?.transformToByteArray();
-    return byteArray ? Buffer.from(byteArray) : null;
+    const obj = await getFromR2Buffer(key);
+    if (!obj || !obj.buffer || obj.buffer.length < 3000) return null;
+    // Reject error strings (JSON or HTML)
+    if (obj.buffer[0] === 0x7b || obj.buffer[0] === 0x3c) return null;
+    return obj.buffer;
   } catch {
     return null;
   }
 }
 
-async function fetchImageAsBase64(imageUrl: string, timeoutMs = 8000): Promise<string> {
+async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000): Promise<string> {
   if (!imageUrl) return '';
   try {
     const controller = new AbortController();
@@ -73,14 +66,15 @@ async function fetchImageAsBase64(imageUrl: string, timeoutMs = 8000): Promise<s
     });
     clearTimeout(timeout);
     if (res.ok) {
-      const mime = res.headers.get('content-type') || 'image/webp';
-      const rawBuf = Buffer.from(await res.arrayBuffer());
-      try {
-        const pngBuf = await sharp(rawBuf).png().toBuffer();
-        return `data:image/png;base64,${pngBuf.toString('base64')}`;
-      } catch {
-        return `data:${mime};base64,${rawBuf.toString('base64')}`;
+      const mime = res.headers.get('content-type') || 'image/jpeg';
+      if (mime.includes('application/json') || mime.includes('text/html')) {
+        return '';
       }
+      const rawBuf = Buffer.from(await res.arrayBuffer());
+      if (rawBuf.length < 3000 || rawBuf[0] === 0x7b || rawBuf[0] === 0x3c) {
+        return '';
+      }
+      return `data:${mime};base64,${rawBuf.toString('base64')}`;
     }
     console.warn(`[OG Route] Image fetch returned ${res.status}: ${imageUrl.slice(0, 100)}`);
   } catch (err) {
@@ -90,7 +84,7 @@ async function fetchImageAsBase64(imageUrl: string, timeoutMs = 8000): Promise<s
 }
 
 async function getBgImageBase64(bannerR2Url: string, category: string, title: string, description: string, isVertical: boolean): Promise<string> {
-  // 1. Try R2 direct S3 SDK fetch first (fastest, no network CORS or r2.dev domain issues)
+  // 1. Try R2 direct S3 fetch first (native aws4fetch, fast and reliable)
   if (bannerR2Url) {
     let r2Key = '';
     const cleanUrl = decodeURIComponent(bannerR2Url);
@@ -106,63 +100,63 @@ async function getBgImageBase64(bannerR2Url: string, category: string, title: st
       try {
         const buf = await getCachedPngFromR2(r2Key);
         if (buf) {
-          // Satori / @vercel/og requires PNG images; convert any format (WebP, JPEG, etc) to PNG
-          try {
-            const pngBuf = await sharp(buf).png().toBuffer();
-            return `data:image/png;base64,${pngBuf.toString('base64')}`;
-          } catch {
-            return `data:image/png;base64,${buf.toString('base64')}`;
-          }
+          return `data:image/jpeg;base64,${buf.toString('base64')}`;
         }
       } catch (err) {
         console.warn('[OG Route] Direct R2 fetch error:', (err as Error).message);
       }
     }
 
-    // If bannerR2Url is a relative URL like /api/r2/..., make it absolute for fetch fallback
+    // Fallback if not found in R2 directly: try fetching URL
     let fullFetchUrl = cleanUrl;
     if (cleanUrl.startsWith('/')) {
       const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.indigoblueprint.my.id';
       fullFetchUrl = `${baseUrl.replace(/\/$/, '')}${cleanUrl}`;
     }
 
-    const result = await fetchImageAsBase64(fullFetchUrl, 8000);
+    const result = await fetchImageAsBase64(fullFetchUrl, 5000);
     if (result) return result;
-    console.warn('[OG Route] R2 image failed, falling back to Pollinations AI...');
   }
 
-  // 2. Fallback: generate via Pollinations AI using dynamic topic prompt generator
-  const titleSeed = Math.abs((title + category).split('').reduce((acc, c) => acc + c.charCodeAt(0), 0)) % 999983;
-  const prompt = generateImagePrompt({ title, category, excerpt: description }, isVertical);
-  const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${isVertical ? 1080 : 1200}&height=${isVertical ? 1920 : 630}&model=flux&nologo=true&seed=${titleSeed}`;
+  // 2. Fallback: generate via Pollinations AI with fast turbo model and 6s timeout
+  try {
+    const titleSeed = Math.abs((title + category).split('').reduce((acc, c) => acc + c.charCodeAt(0), 0)) % 999983;
+    const prompt = generateImagePrompt({ title, category, excerpt: description }, isVertical);
+    const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${isVertical ? 1080 : 1200}&height=${isVertical ? 1920 : 630}&model=turbo&nologo=true&seed=${titleSeed}`;
 
-  // Pollinations may be slow, allow 18s
-  const result = await fetchImageAsBase64(pollinationsUrl, 18000);
-  return result;
+    const result = await fetchImageAsBase64(pollinationsUrl, 6000);
+    return result;
+  } catch {
+    return '';
+  }
 }
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const title = (searchParams.get('title') || 'Wawasan Spiritual').slice(0, 120);
-    const description = (searchParams.get('description') || 'Menelusuri cetak biru energi, chakra, dan takdir jiwa.').slice(0, 200);
-    const category = (searchParams.get('category') || 'Spiritualitas').slice(0, 40);
+    const getParam = (name: string) => searchParams.get(name) || searchParams.get(`,${name}`);
+    const title = (getParam('title') || 'Wawasan Spiritual').slice(0, 120);
+    const description = (getParam('description') || 'Menelusuri cetak biru energi, chakra, dan takdir jiwa.').slice(0, 200);
+    const category = (getParam('category') || 'Spiritualitas').slice(0, 40);
     const bannerR2Url =
-      searchParams.get('bannerR2Url') ||
-      searchParams.get('imageUrlPortrait') ||
-      searchParams.get('imageUrlLandscape') ||
-      searchParams.get('bgUrl') ||
+      getParam('bannerR2Url') ||
+      getParam('imageUrlLandscape') ||
+      getParam('imageUrlPortrait') ||
+      getParam('bgUrl') ||
       '';
-    const isVertical = searchParams.get('format') === 'vertical' || searchParams.get('format') === 'tiktok';
+    const format = getParam('format');
+    const isVertical = format === 'vertical' || format === 'tiktok';
+    const isSquare = format === 'square' || format === 'podcast';
 
     const displayTitle = title.length > 90 ? title.slice(0, 87) + '…' : title;
     const displayDesc = description.length > 140 ? description.slice(0, 137) + '…' : description;
     const accentColor = getCategoryColor(category);
 
     // Cache key for R2
+    const formatTag = isSquare ? 'square' : isVertical ? 'vert' : 'horiz';
     const cacheHash = crypto
       .createHash('md5')
-      .update(`${title}-${description}-${category}-${bannerR2Url || 'noimg'}-${isVertical ? 'vert' : 'horiz'}-v16-fb-fix`)
+      .update(`${title}-${description}-${category}-${bannerR2Url || 'noimg'}-${formatTag}-v17-fb-path-2col-fallback`)
       .digest('hex');
     const r2Key = `og-banners/${cacheHash}.png`;
 
@@ -183,7 +177,7 @@ export async function GET(request: NextRequest) {
     }
 
     // 2. Fetch assets
-    const logoBase64 = getLogoBase64();
+    const logoBase64 = await getLogoBase64();
     // Only fetch article background image if bannerR2Url is provided.
     // When empty, skip Pollinations AI entirely (it takes 10-18s and causes
     // WhatsApp/Telegram timeout). The layout renders fine without a right-side image.
@@ -191,11 +185,143 @@ export async function GET(request: NextRequest) {
       ? await getBgImageBase64(bannerR2Url, category, title, description, isVertical)
       : '';
 
-    const width = isVertical ? 1080 : 1200;
-    const height = isVertical ? 1920 : 630;
+    const width = isSquare ? 1200 : isVertical ? 540 : 1200;
+    const height = isSquare ? 1200 : isVertical ? 960 : 630;
 
     // ─────────────────────────────────────────────────────────────────────
-    // VERTICAL (TikTok 9:16) LAYOUT
+    // SQUARE (1:1 Podcast Cover) LAYOUT (1200x1200 PNG for Spotify/Apple Podcasts)
+    // ─────────────────────────────────────────────────────────────────────
+    if (isSquare) {
+      const imageAreaHeight = 840;
+      const textAreaHeight = height - imageAreaHeight;
+
+      const imageResponse = new ImageResponse(
+        <div
+          style={{
+            width: `${width}px`,
+            height: `${height}px`,
+            display: 'flex',
+            flexDirection: 'column',
+            background: '#0F172A',
+            fontFamily: 'sans-serif',
+            position: 'relative',
+            overflow: 'hidden',
+          }}
+        >
+          {bgImageBase64 ? (
+            <img
+              src={bgImageBase64}
+              alt="Episode Banner"
+              style={{
+                width: `${width}px`,
+                height: `${imageAreaHeight}px`,
+                objectFit: 'cover',
+                objectPosition: 'center',
+                flexShrink: 0,
+                display: 'flex',
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                width: `${width}px`,
+                height: `${imageAreaHeight}px`,
+                background: `linear-gradient(135deg, ${accentColor} 0%, #1E1B4B 100%)`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <span style={{ fontSize: '120px', display: 'flex' }}>✨</span>
+            </div>
+          )}
+
+          <div
+            style={{
+              width: `${width}px`,
+              height: `${textAreaHeight}px`,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              padding: '36px 52px',
+              background: '#FFFFFF',
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                {logoBase64 ? (
+                  <img
+                    src={logoBase64}
+                    alt="Theta Indigo"
+                    style={{
+                      width: '52px',
+                      height: '52px',
+                      borderRadius: '50%',
+                      objectFit: 'cover',
+                      border: '2px solid #E2E8F0',
+                      display: 'flex',
+                    }}
+                  />
+                ) : null}
+                <div style={{ display: 'flex', fontSize: '22px', fontWeight: '800', color: '#0F172A', letterSpacing: '1.2px', textTransform: 'uppercase' }}>
+                  Theta Indigo Podcast
+                </div>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  fontSize: '18px',
+                  fontWeight: '700',
+                  color: '#FFFFFF',
+                  background: accentColor,
+                  padding: '8px 22px',
+                  borderRadius: '999px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                {category}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                fontSize: displayTitle.length > 55 ? '40px' : '46px',
+                fontWeight: '900',
+                color: '#0F172A',
+                lineHeight: '1.22',
+                letterSpacing: '-0.5px',
+              }}
+            >
+              {displayTitle}
+            </div>
+          </div>
+        </div>,
+        { width, height }
+      );
+
+      const pngArrayBuffer = await imageResponse.arrayBuffer();
+      const pngBuffer = Buffer.from(pngArrayBuffer);
+
+      saveToR2Buffer(r2Key, pngBuffer, 'image/png').catch((err) => {
+        console.warn('Saving Square OG image to Cloudflare R2 failed:', err);
+      });
+
+      return new Response(new Uint8Array(pngBuffer), {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/png',
+          'Content-Length': String(pngBuffer.length),
+          'Cache-Control': 'public, max-age=86400, s-maxage=86400',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // VERTICAL (TikTok 9:16) LAYOUT (540x960, optimized for Edge Worker CPU)
     // 62% Top: Image Area (NO overlay, NO dark bg, NO text on top)
     // 38% Bottom: Pure White Content Panel (#FFFFFF, text #111827 & #374151)
     // ─────────────────────────────────────────────────────────────────────
@@ -242,7 +368,7 @@ export async function GET(request: NextRequest) {
                 flexShrink: 0,
               }}
             >
-              <span style={{ fontSize: '96px', display: 'flex' }}>✨</span>
+              <span style={{ fontSize: '56px', display: 'flex' }}>✨</span>
             </div>
           )}
 
@@ -254,7 +380,7 @@ export async function GET(request: NextRequest) {
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
-              padding: '48px 64px 44px 64px',
+              padding: '24px 28px 20px 28px',
               background: '#FFFFFF',
               flexShrink: 0,
             }}
@@ -264,11 +390,11 @@ export async function GET(request: NextRequest) {
               style={{
                 display: 'flex',
                 alignSelf: 'flex-start',
-                fontSize: '18px',
+                fontSize: '13px',
                 fontWeight: '700',
                 color: '#FFFFFF',
                 background: accentColor,
-                padding: '8px 24px',
+                padding: '5px 14px',
                 borderRadius: '999px',
                 letterSpacing: '1px',
                 textTransform: 'uppercase',
@@ -282,10 +408,10 @@ export async function GET(request: NextRequest) {
               style={{
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '16px',
+                gap: '8px',
                 flex: 1,
                 justifyContent: 'center',
-                padding: '16px 0',
+                padding: '8px 0',
               }}
             >
               {/* Title */}
@@ -294,10 +420,10 @@ export async function GET(request: NextRequest) {
                   display: 'flex',
                   fontSize:
                     displayTitle.length <= 40
-                      ? '48px'
+                      ? '26px'
                       : displayTitle.length <= 70
-                      ? '40px'
-                      : '34px',
+                      ? '22px'
+                      : '19px',
                   fontWeight: '700',
                   color: '#111827',
                   lineHeight: '1.25',
@@ -311,10 +437,10 @@ export async function GET(request: NextRequest) {
               <div
                 style={{
                   display: 'flex',
-                  fontSize: '23px',
+                  fontSize: '13px',
                   fontWeight: '400',
                   color: '#374151',
-                  lineHeight: '1.5',
+                  lineHeight: '1.45',
                 }}
               >
                 {displayDesc}
@@ -328,17 +454,17 @@ export async function GET(request: NextRequest) {
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 borderTop: '2px solid #F3F4F6',
-                paddingTop: '24px',
+                paddingTop: '14px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 {logoBase64 ? (
                   <img
                     src={logoBase64}
                     alt="Theta Indigo"
                     style={{
-                      width: '48px',
-                      height: '48px',
+                      width: '34px',
+                      height: '34px',
                       borderRadius: '50%',
                       objectFit: 'cover',
                       border: '1.5px solid #E5E7EB',
@@ -348,14 +474,14 @@ export async function GET(request: NextRequest) {
                 ) : (
                   <div
                     style={{
-                      width: '48px',
-                      height: '48px',
+                      width: '34px',
+                      height: '34px',
                       borderRadius: '50%',
                       background: accentColor,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      fontSize: '22px',
+                      fontSize: '16px',
                     }}
                   >
                     ✨
@@ -364,16 +490,16 @@ export async function GET(request: NextRequest) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1px' }}>
                   <div
                     style={{
-                      fontSize: '20px',
+                      fontSize: '14px',
                       fontWeight: '800',
                       color: '#111827',
-                      letterSpacing: '1.5px',
+                      letterSpacing: '1px',
                       textTransform: 'uppercase',
                     }}
                   >
                     THETA INDIGO
                   </div>
-                  <div style={{ fontSize: '13px', color: '#6B7280', fontWeight: '500' }}>
+                  <div style={{ fontSize: '11px', color: '#6B7280', fontWeight: '500' }}>
                     indigoblueprint.my.id
                   </div>
                 </div>
@@ -382,11 +508,11 @@ export async function GET(request: NextRequest) {
               <div
                 style={{
                   display: 'flex',
-                  fontSize: '16px',
+                  fontSize: '12px',
                   fontWeight: '700',
                   color: '#FFFFFF',
                   background: accentColor,
-                  padding: '12px 24px',
+                  padding: '6px 14px',
                   borderRadius: '999px',
                 }}
               >
@@ -418,7 +544,7 @@ export async function GET(request: NextRequest) {
 
     // ─────────────────────────────────────────────────────────────────────
     // LANDSCAPE (OG 1200×630) LAYOUT
-    // White background, image on right half, text on left half
+    // 2 Kolom per revisi-banner.md: Kolom Kiri = GAMBAR (50%), Kolom Kanan = TEKS (50%)
     // ─────────────────────────────────────────────────────────────────────
     const imageResponse = new ImageResponse(
       <div
@@ -432,10 +558,55 @@ export async function GET(request: NextRequest) {
           overflow: 'hidden',
         }}
       >
-        {/* Left panel — white, text content */}
+        {/* Left panel — article image (600px / 50% width) */}
+        {bgImageBase64 ? (
+          <img
+            src={bgImageBase64}
+            alt="Article Banner"
+            style={{
+              width: '600px',
+              height: `${height}px`,
+              objectFit: 'cover',
+              objectPosition: 'center',
+              flexShrink: 0,
+              display: 'flex',
+            }}
+          />
+        ) : (
+          // Fallback decorative panel when no image
+          <div
+            style={{
+              width: '600px',
+              height: `${height}px`,
+              display: 'flex',
+              flexShrink: 0,
+              background: `linear-gradient(135deg, ${accentColor}18 0%, ${accentColor}08 100%)`,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexDirection: 'column',
+              gap: '20px',
+            }}
+          >
+            <div style={{ fontSize: '96px', display: 'flex' }}>✨</div>
+            <div
+              style={{
+                fontSize: '20px',
+                color: accentColor,
+                fontWeight: '700',
+                letterSpacing: '2px',
+                textTransform: 'uppercase',
+                display: 'flex',
+              }}
+            >
+              Theta Indigo
+            </div>
+          </div>
+        )}
+
+        {/* Right panel — white background, text content (600px / 50% width) */}
         <div
           style={{
-            width: bgImageBase64 ? '580px' : `${width}px`,
+            width: '600px',
             height: `${height}px`,
             display: 'flex',
             flexDirection: 'column',
@@ -514,7 +685,7 @@ export async function GET(request: NextRequest) {
             <div
               style={{
                 display: 'flex',
-                fontSize: displayTitle.length > 50 ? '40px' : '46px',
+                fontSize: displayTitle.length > 50 ? '38px' : '44px',
                 fontWeight: '900',
                 color: '#0F172A',
                 lineHeight: '1.2',
@@ -565,51 +736,6 @@ export async function GET(request: NextRequest) {
             </div>
           </div>
         </div>
-
-        {/* Right panel — article image, no overlay */}
-        {bgImageBase64 ? (
-          <img
-            src={bgImageBase64}
-            alt="Article Banner"
-            style={{
-              width: '620px',
-              height: `${height}px`,
-              objectFit: 'cover',
-              objectPosition: 'center',
-              flexShrink: 0,
-              display: 'flex',
-            }}
-          />
-        ) : (
-          // Fallback decorative panel when no image
-          <div
-            style={{
-              width: '620px',
-              height: `${height}px`,
-              display: 'flex',
-              flexShrink: 0,
-              background: `linear-gradient(135deg, ${accentColor}18 0%, ${accentColor}08 100%)`,
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexDirection: 'column',
-              gap: '20px',
-            }}
-          >
-            <div style={{ fontSize: '96px', display: 'flex' }}>✨</div>
-            <div
-              style={{
-                fontSize: '20px',
-                color: accentColor,
-                fontWeight: '700',
-                letterSpacing: '2px',
-                textTransform: 'uppercase',
-                display: 'flex',
-              }}
-            >
-              Theta Indigo
-            </div>
-          </div>
-        )}
       </div>,
       { width, height }
     );

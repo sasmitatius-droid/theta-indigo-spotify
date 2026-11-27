@@ -13,10 +13,14 @@ const accessKeyId   = process.env.R2_ACCESS_KEY_ID  || '';
 const secretKey     = process.env.R2_SECRET_ACCESS_KEY || '';
 const bucketName    = process.env.R2_BUCKET_NAME    || 'theta-indigo';
 
-export const R2_PUBLIC_URL = (
-  process.env.R2_PUBLIC_URL ||
-  'https://pub-3dfac1ebd38a458faff5626cae902ad2.r2.dev'
-).replace(/\/$/, '');
+const BASE_APP_URL = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.indigoblueprint.my.id').replace(/\/$/, '');
+const rawR2Public = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
+export const R2_PUBLIC_URL =
+  !rawR2Public || rawR2Public.includes('.r2.dev')
+    ? `${BASE_APP_URL}/api/r2`
+    : rawR2Public;
+
+export { normalizeR2Url } from '../lib/r2-url-utils';
 
 export const R2_BUCKET = bucketName;
 

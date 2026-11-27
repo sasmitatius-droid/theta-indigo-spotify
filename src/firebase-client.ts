@@ -58,6 +58,7 @@ export interface PodcastEpisode {
   publishedAt: string;   // ISO-8601 timestamp
   expiresAt: string;     // ISO-8601 timestamp (publishedAt + 24h)
   articleId: string;     // Original Theta Indigo blog article ID
+  bannerUrl?: string;    // Optional article banner URL (R2)
 }
 
 // ─── Firestore Operations ──────────────────────────────────────────────────────
