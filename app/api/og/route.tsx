@@ -343,10 +343,6 @@ export async function GET(request: NextRequest) {
       const pngArrayBuffer = await imageResponse.arrayBuffer();
       const pngBuffer = Buffer.from(pngArrayBuffer);
 
-      saveToR2Buffer(r2Key, pngBuffer, 'image/png').catch((err) => {
-        console.warn('Saving Square OG image to Cloudflare R2 failed:', err);
-      });
-
       return new Response(new Uint8Array(pngBuffer), {
         status: 200,
         headers: {

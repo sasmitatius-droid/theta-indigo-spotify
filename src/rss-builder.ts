@@ -53,7 +53,7 @@ function buildItem(ep: PodcastEpisode): string {
   const safeMp3Url = toPublicR2Url(ep.mp3Url);
   const rawBanner = ep.bannerUrl || (ep.articleId ? `/api/r2/article-banners/${ep.articleId}-landscape.webp` : '');
   const episodeImageUrl = rawBanner
-    ? `${PODCAST_WEBSITE}/api/og?title=${encodeURIComponent(ep.title)}&description=${encodeURIComponent((ep.excerpt || '').slice(0, 120))}&category=${encodeURIComponent(ep.category || 'Spiritualitas')}&bannerR2Url=${encodeURIComponent(toPublicR2Url(rawBanner))}&format=square&v=${encodeURIComponent(ep.articleId || ep.id)}`
+    ? `https://wsrv.nl/?url=${encodeURIComponent(toPublicR2Url(rawBanner))}&w=1400&h=1400&fit=cover&a=attention&output=jpg&q=85`
     : COVER_URL;
 
   return `

@@ -58,7 +58,7 @@ export async function GET() {
         const rawBanner = blog.imageUrlLandscape || blog.bannerR2Url || '';
         const normalizedBanner = rawBanner ? normalizeR2Url(rawBanner) : '';
         const episodeImageUrl = normalizedBanner
-          ? `${baseUrl}/api/og?title=${encodeURIComponent(blog.title)}&description=${encodeURIComponent((blog.excerpt || '').slice(0, 120))}&category=${encodeURIComponent(blog.category || 'Spiritual')}&bannerR2Url=${encodeURIComponent(normalizedBanner)}&format=square&v=${encodeURIComponent(blog.createdAt || blog.id)}`
+          ? `https://wsrv.nl/?url=${encodeURIComponent(normalizedBanner)}&w=1400&h=1400&fit=cover&a=attention&output=jpg&q=85`
           : `${baseUrl}/logo.png`;
 
         return `

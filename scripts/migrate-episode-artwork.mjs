@@ -212,14 +212,14 @@ async function runVerify() {
   console.log(`   Legacy .r2.dev:    ${withR2Dev.length}`);
 
   const sampleSize = Math.min(limitCount === Infinity ? 5 : limitCount, withBanner.length);
-  console.log(`\n🧪 Testing /api/og endpoint on ${sampleSize} episodes...\n`);
+  console.log(`\n🧪 Testing 1:1 square artwork URLs on ${sampleSize} episodes...\n`);
 
   let passed = 0;
   for (const ep of withBanner.slice(0, sampleSize)) {
-    const ogUrl = `${PODCAST_WEBSITE}/api/og?title=${encodeURIComponent(ep.title)}&description=${encodeURIComponent((ep.excerpt || '').slice(0, 120))}&category=${encodeURIComponent(ep.category || 'Spiritualitas')}&bannerR2Url=${encodeURIComponent(toProxyUrl(ep.bannerUrl))}&format=square&v=${encodeURIComponent(ep.articleId || ep.id)}`;
-    const check = await checkUrlAccessible(ogUrl, 'HEAD', 10000);
-    const isPng = check.contentType.includes('image/png');
-    if (check.ok && isPng) {
+    const artworkUrl = `https://wsrv.nl/?url=${encodeURIComponent(toProxyUrl(ep.bannerUrl))}&w=1400&h=1400&fit=cover&a=attention&output=jpg&q=85`;
+    const check = await checkUrlAccessible(artworkUrl, 'HEAD', 10000);
+    const isImage = check.contentType.includes('image/jpeg') || check.contentType.includes('image/png');
+    if (check.ok && isImage) {
       passed++;
       console.log(`  ✅ [${ep.id}] HTTP ${check.status} (${check.contentType}) — "${ep.title.slice(0, 45)}"`);
     } else {
@@ -227,7 +227,7 @@ async function runVerify() {
     }
   }
 
-  console.log(`\n📋 Verify summary: ${passed}/${sampleSize} OG artwork endpoints returned HTTP 200 image/png`);
+  console.log(`\n📋 Verify summary: ${passed}/${sampleSize} square 1:1 artwork URLs returned HTTP 200`);
   if (withoutBanner.length > 0 || passed < sampleSize) {
     process.exitCode = 1;
   }

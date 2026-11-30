@@ -95,7 +95,7 @@ function buildItem(ep) {
     (ep.articleId ? `${PROXY_BASE}/article-banners/${ep.articleId}-landscape.webp` : '');
   
   const episodeImageUrl = rawBanner
-    ? `${PODCAST_WEBSITE}/api/og?title=${encodeURIComponent(ep.title)}&description=${encodeURIComponent((ep.excerpt || '').slice(0, 120))}&category=${encodeURIComponent(ep.category || 'Spiritualitas')}&bannerR2Url=${encodeURIComponent(toProxyUrl(rawBanner))}&format=square&v=${encodeURIComponent(ep.articleId || ep.id)}`
+    ? `https://wsrv.nl/?url=${encodeURIComponent(toProxyUrl(rawBanner))}&w=1400&h=1400&fit=cover&a=attention&output=jpg&q=85`
     : COVER_URL;
 
   return `
@@ -213,3 +213,4 @@ await s3.send(new PutObjectCommand({
 console.log(`✅ Uploaded! Feed URL: ${FEED_URL}`);
 console.log('\n🎉 Done! Spotify should pick up the new feed within 1-24 hours.');
 process.exit(0);
+
