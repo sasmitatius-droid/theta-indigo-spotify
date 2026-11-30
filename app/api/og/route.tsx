@@ -69,6 +69,11 @@ function detectImageMime(buf: Buffer, fallback = 'image/jpeg'): string {
 
 async function fetchImageAsBase64(imageUrl: string, timeoutMs = 4000, allowWebpProxy = true): Promise<string> {
   if (!imageUrl) return '';
+  // Fast-path: if URL clearly points to .webp, convert directly via wsrv.nl without downloading WebP first
+  if (allowWebpProxy && !imageUrl.includes('wsrv.nl') && /\.webp(\?|$)/i.test(imageUrl)) {
+    const proxyUrl = `https://wsrv.nl/?url=${encodeURIComponent(imageUrl)}&output=jpg&w=800`;
+    return await fetchImageAsBase64(proxyUrl, timeoutMs, false);
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
