@@ -43,14 +43,43 @@ export async function GET(
     const directObj = await getFromR2Buffer(key);
     if (directObj) {
       const contentType = directObj.contentType || getMimeType(key);
-      const headers: Record<string, string> = {
+      const totalLength = directObj.buffer.length;
+      const rangeHeader = request.headers.get('range');
+
+      const baseHeaders: Record<string, string> = {
         'Content-Type': contentType,
         'Cache-Control': cacheHeader,
+        'Accept-Ranges': 'bytes',
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-        'Content-Length': String(directObj.buffer.length),
       };
-      return new Response(new Uint8Array(directObj.buffer), { status: 200, headers });
+
+      if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+        const parts = rangeHeader.replace('bytes=', '').split('-');
+        const start = parts[0] ? parseInt(parts[0], 10) : 0;
+        const end = parts[1] ? Math.min(parseInt(parts[1], 10), totalLength - 1) : totalLength - 1;
+
+        if (!isNaN(start) && !isNaN(end) && start >= 0 && start <= end && start < totalLength) {
+          const chunk = directObj.buffer.subarray(start, end + 1);
+          return new Response(new Uint8Array(chunk), {
+            status: 206,
+            headers: {
+              ...baseHeaders,
+              'Content-Range': `bytes ${start}-${end}/${totalLength}`,
+              'Content-Length': String(chunk.length),
+            },
+          });
+        }
+        return new NextResponse(null, {
+          status: 416,
+          headers: { ...baseHeaders, 'Content-Range': `bytes */${totalLength}` },
+        });
+      }
+
+      return new Response(new Uint8Array(directObj.buffer), {
+        status: 200,
+        headers: { ...baseHeaders, 'Content-Length': String(totalLength) },
+      });
     }
 
     // 2. Fallback to public R2 URL if not found directly
@@ -109,6 +138,7 @@ export async function HEAD(
         headers: {
           'Content-Type': contentType,
           'Content-Length': String(directObj.buffer.length),
+          'Accept-Ranges': 'bytes',
           'Cache-Control': cacheHeader,
           'Access-Control-Allow-Origin': '*',
         },

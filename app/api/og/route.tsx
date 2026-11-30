@@ -51,7 +51,23 @@ async function getCachedPngFromR2(key: string): Promise<Buffer | null> {
   }
 }
 
-async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000): Promise<string> {
+function isWebpBuffer(buf: Buffer): boolean {
+  return (
+    buf.length >= 12 &&
+    buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 && // RIFF
+    buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50  // WEBP
+  );
+}
+
+function detectImageMime(buf: Buffer, fallback = 'image/jpeg'): string {
+  if (buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length >= 3 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
+  if (isWebpBuffer(buf)) return 'image/webp';
+  return fallback;
+}
+
+async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000, allowWebpProxy = true): Promise<string> {
   if (!imageUrl) return '';
   try {
     const controller = new AbortController();
@@ -60,7 +76,7 @@ async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000): Promise<s
       signal: controller.signal,
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; IndigoBot/1.0)',
-        'Accept': 'image/webp,image/png,image/jpeg,image/*',
+        'Accept': 'image/png,image/jpeg,image/gif,image/*',
       },
       cache: 'no-store',
     });
@@ -74,7 +90,16 @@ async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000): Promise<s
       if (rawBuf.length < 3000 || rawBuf[0] === 0x7b || rawBuf[0] === 0x3c) {
         return '';
       }
-      return `data:${mime};base64,${rawBuf.toString('base64')}`;
+      // Satori (ImageResponse) does not support WebP; convert via wsrv.nl if WebP
+      if (isWebpBuffer(rawBuf) || mime.includes('webp')) {
+        if (allowWebpProxy && !imageUrl.includes('wsrv.nl')) {
+          const proxyUrl = `https://wsrv.nl/?url=${encodeURIComponent(imageUrl)}&output=jpg&w=1200`;
+          return await fetchImageAsBase64(proxyUrl, 6000, false);
+        }
+        return '';
+      }
+      const actualMime = detectImageMime(rawBuf, mime.split(';')[0].trim() || 'image/jpeg');
+      return `data:${actualMime};base64,${rawBuf.toString('base64')}`;
     }
     console.warn(`[OG Route] Image fetch returned ${res.status}: ${imageUrl.slice(0, 100)}`);
   } catch (err) {
@@ -100,7 +125,14 @@ async function getBgImageBase64(bannerR2Url: string, category: string, title: st
       try {
         const buf = await getCachedPngFromR2(r2Key);
         if (buf) {
-          return `data:image/jpeg;base64,${buf.toString('base64')}`;
+          if (!isWebpBuffer(buf) && !r2Key.toLowerCase().endsWith('.webp')) {
+            return `data:${detectImageMime(buf)};base64,${buf.toString('base64')}`;
+          }
+          // Convert WebP banner to JPEG for Satori compatibility
+          const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.indigoblueprint.my.id').replace(/\/$/, '');
+          const publicImgUrl = `${baseUrl}/api/r2/${r2Key}`;
+          const converted = await fetchImageAsBase64(`https://wsrv.nl/?url=${encodeURIComponent(publicImgUrl)}&output=jpg&w=1200`, 6000, false);
+          if (converted) return converted;
         }
       } catch (err) {
         console.warn('[OG Route] Direct R2 fetch error:', (err as Error).message);
