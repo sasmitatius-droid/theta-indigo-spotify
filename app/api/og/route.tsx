@@ -67,11 +67,11 @@ function detectImageMime(buf: Buffer, fallback = 'image/jpeg'): string {
   return fallback;
 }
 
-async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000, allowWebpProxy = true): Promise<string> {
+async function fetchImageAsBase64(imageUrl: string, timeoutMs = 4000, allowWebpProxy = true): Promise<string> {
   if (!imageUrl) return '';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(imageUrl, {
       signal: controller.signal,
       headers: {
@@ -80,7 +80,6 @@ async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000, allowWebpP
       },
       cache: 'no-store',
     });
-    clearTimeout(timeout);
     if (res.ok) {
       const mime = res.headers.get('content-type') || 'image/jpeg';
       if (mime.includes('application/json') || mime.includes('text/html')) {
@@ -94,7 +93,7 @@ async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000, allowWebpP
       if (isWebpBuffer(rawBuf) || mime.includes('webp')) {
         if (allowWebpProxy && !imageUrl.includes('wsrv.nl')) {
           const proxyUrl = `https://wsrv.nl/?url=${encodeURIComponent(imageUrl)}&output=jpg&w=1200`;
-          return await fetchImageAsBase64(proxyUrl, 6000, false);
+          return await fetchImageAsBase64(proxyUrl, 3500, false);
         }
         return '';
       }
@@ -104,6 +103,8 @@ async function fetchImageAsBase64(imageUrl: string, timeoutMs = 6000, allowWebpP
     console.warn(`[OG Route] Image fetch returned ${res.status}: ${imageUrl.slice(0, 100)}`);
   } catch (err) {
     console.warn('[OG Route] Failed to load image:', (err as Error).message?.slice(0, 100));
+  } finally {
+    clearTimeout(timeout);
   }
   return '';
 }
@@ -128,11 +129,11 @@ async function getBgImageBase64(bannerR2Url: string, category: string, title: st
           if (!isWebpBuffer(buf) && !r2Key.toLowerCase().endsWith('.webp')) {
             return `data:${detectImageMime(buf)};base64,${buf.toString('base64')}`;
           }
-          // Convert WebP banner to JPEG for Satori compatibility
+          // Convert WebP banner to JPEG for Satori compatibility (fast timeout, never block)
           const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.indigoblueprint.my.id').replace(/\/$/, '');
           const publicImgUrl = `${baseUrl}/api/r2/${r2Key}`;
-          const converted = await fetchImageAsBase64(`https://wsrv.nl/?url=${encodeURIComponent(publicImgUrl)}&output=jpg&w=1200`, 6000, false);
-          if (converted) return converted;
+          const converted = await fetchImageAsBase64(`https://wsrv.nl/?url=${encodeURIComponent(publicImgUrl)}&output=jpg&w=1200`, 3500, false);
+          return converted;
         }
       } catch (err) {
         console.warn('[OG Route] Direct R2 fetch error:', (err as Error).message);
@@ -146,7 +147,7 @@ async function getBgImageBase64(bannerR2Url: string, category: string, title: st
       fullFetchUrl = `${baseUrl.replace(/\/$/, '')}${cleanUrl}`;
     }
 
-    const result = await fetchImageAsBase64(fullFetchUrl, 5000);
+    const result = await fetchImageAsBase64(fullFetchUrl, 3500);
     if (result) return result;
   }
 
