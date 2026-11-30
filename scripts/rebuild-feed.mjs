@@ -121,12 +121,10 @@ function buildItem(ep) {
 // ── Main ───────────────────────────────────────────────────────────────────────
 console.log('\n🔄 Rebuilding podcast/feed.xml with correct proxy URLs...\n');
 
-// Get episodes from Firestore (last 90 days to ensure we have enough)
-const since90 = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+// Get ALL episodes from Firestore (no date filter) — ordered newest first
 const snap = await db.collection('podcast_episodes')
-  .where('publishedAt', '>=', since90)
   .orderBy('publishedAt', 'desc')
-  .limit(50)
+  .limit(500)
   .get();
 
 const episodes = snap.docs.map(d => d.data());

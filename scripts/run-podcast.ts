@@ -322,7 +322,7 @@ async function main(): Promise<void> {
 
     // ── Step 8: Build, upload & validate RSS ──────────────────────────────────
     console.log('\n📡 Step 8 — Building RSS feed from Firestore...');
-    const recentEpisodes = await getRecentEpisodesFromFirestore(50);
+    const recentEpisodes = await getRecentEpisodesFromFirestore(500);
     console.log(`   Including ${recentEpisodes.length} episode(s) in feed.`);
 
     const rssXml = buildRssXml(recentEpisodes);

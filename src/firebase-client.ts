@@ -75,15 +75,12 @@ export async function saveEpisodeToFirestore(episode: PodcastEpisode): Promise<v
 }
 
 /**
- * Get recent episodes (last 30 days) ordered by newest first.
- * Used to build the RSS feed.
+ * Get all episodes ordered by newest first (no date filter).
+ * Used to build the RSS feed — includes all historical episodes.
  */
-export async function getRecentEpisodesFromFirestore(limit = 20): Promise<PodcastEpisode[]> {
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-
+export async function getRecentEpisodesFromFirestore(limit = 500): Promise<PodcastEpisode[]> {
   const snap = await db()
     .collection(COLLECTION)
-    .where('publishedAt', '>=', since)
     .orderBy('publishedAt', 'desc')
     .limit(limit)
     .get();
