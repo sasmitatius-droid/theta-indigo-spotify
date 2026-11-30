@@ -271,6 +271,29 @@ async function main(): Promise<void> {
     const mp3Url = await uploadMp3(mp3Key, buffer);
     console.log(`   ✅ URL: ${mp3Url}`);
 
+    // Verify uploaded MP3 is publicly accessible (with Spotify User-Agent)
+    let mp3Verified = false;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const headRes = await fetch(mp3Url, {
+          method: 'HEAD',
+          headers: { 'User-Agent': 'Spotify/1.0' },
+        });
+        if (headRes.ok) {
+          mp3Verified = true;
+          console.log(`   ✅ MP3 verified public (HTTP ${headRes.status}, len=${headRes.headers.get('content-length')})`);
+          break;
+        }
+        console.warn(`   ⚠️  MP3 verify attempt ${attempt} returned HTTP ${headRes.status}`);
+      } catch (verifyErr) {
+        console.warn(`   ⚠️  MP3 verify attempt ${attempt} error:`, (verifyErr as Error).message);
+      }
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 1500 * attempt));
+    }
+    if (!mp3Verified) {
+      throw new Error(`Uploaded MP3 failed public verification: ${mp3Url}`);
+    }
+
     // ── Step 6: Cover art ─────────────────────────────────────────────────────
     console.log('\n🖼️  Step 6 — Ensuring cover art in R2...');
     await ensureCoverArt();
@@ -297,19 +320,55 @@ async function main(): Promise<void> {
     console.log('\n💾 Step 7 — Saving episode to Firestore...');
     await saveEpisodeToFirestore(episode);
 
-    // ── Step 8: Build & upload RSS ────────────────────────────────────────────
+    // ── Step 8: Build, upload & validate RSS ──────────────────────────────────
     console.log('\n📡 Step 8 — Building RSS feed from Firestore...');
-    const recentEpisodes = await getRecentEpisodesFromFirestore(20);
+    const recentEpisodes = await getRecentEpisodesFromFirestore(50);
     console.log(`   Including ${recentEpisodes.length} episode(s) in feed.`);
 
     const rssXml = buildRssXml(recentEpisodes);
-    const feedUrl = await uploadRssXml(rssXml);
-    console.log(`   ✅ RSS uploaded: ${feedUrl}`);
+    let feedUrl = '';
+    let rssValidated = false;
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        feedUrl = await uploadRssXml(rssXml);
+        console.log(`   ✅ RSS uploaded (attempt ${attempt}): ${feedUrl}`);
+
+        const rssRes = await fetch(`${feedUrl}?_v=${Date.now()}`, {
+          headers: { 'User-Agent': 'Spotify/1.0' },
+          cache: 'no-store',
+        });
+        const liveXml = await rssRes.text();
+        const expectedGuid = `theta-indigo-ep-${episodeId}`;
+        const guidMatches = liveXml.match(/<guid[^>]*>([^<]+)<\/guid>/g) || [];
+        const uniqueGuids = new Set(guidMatches);
+
+        if (
+          rssRes.ok &&
+          liveXml.includes('</rss>') &&
+          liveXml.includes(expectedGuid) &&
+          liveXml.includes(mp3Url) &&
+          guidMatches.length === uniqueGuids.size
+        ) {
+          rssValidated = true;
+          console.log(`   ✅ RSS validated: HTTP ${rssRes.status}, ${guidMatches.length} unique GUIDs, new episode present.`);
+          break;
+        }
+        console.warn(`   ⚠️  RSS validation attempt ${attempt} failed (status=${rssRes.status}, hasGuid=${liveXml.includes(expectedGuid)}, hasMp3=${liveXml.includes(mp3Url)})`);
+      } catch (rssErr) {
+        console.warn(`   ⚠️  RSS upload/verify attempt ${attempt} error:`, (rssErr as Error).message);
+      }
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+
+    if (!rssValidated) {
+      throw new Error(`RSS feed failed validation after 3 attempts: ${feedUrl || 'upload failed'}`);
+    }
 
     // ── Step 9: Save category rotation state ──────────────────────────────────
     await saveLastCategory(selectedCategory);
 
-    // ── Step 10: Telegram success report ──────────────────────────────────────
+    // ── Step 10: Telegram report (pipeline status + pending Spotify sync) ─────
     console.log('\n📲 Step 10 — Sending Telegram report...');
     const rotState = await downloadJson<{ runCount?: number }>('podcast/rotation-state.json');
     await notifySuccess({
@@ -319,6 +378,13 @@ async function main(): Promise<void> {
       mp3SizeKb:         Math.round(buffer.length / 1024),
       episodeId,
       runCount:          rotState?.runCount,
+      statuses: {
+        audioGenerated:     true,
+        mp3UploadedToR2:    mp3Verified,
+        rssUpdated:         true,
+        rssValidated,
+        spotifySyncPending: true,
+      },
     });
 
     // ── Done ──────────────────────────────────────────────────────────────────

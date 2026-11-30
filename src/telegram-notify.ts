@@ -3,10 +3,11 @@
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const CHAT_ID   = process.env.TELEGRAM_CHAT_ID   || '';
 
-const R2_PUBLIC_URL = (
-  process.env.R2_PUBLIC_URL ||
-  'https://pub-3dfac1ebd38a458faff5626cae902ad2.r2.dev'
-).replace(/\/$/, '');
+const rawR2Url = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
+const R2_PUBLIC_URL =
+  !rawR2Url || rawR2Url.includes('.r2.dev')
+    ? 'https://www.indigoblueprint.my.id/api/r2'
+    : rawR2Url;
 
 const RSS_FEED_URL = `${R2_PUBLIC_URL}/podcast/feed.xml`;
 
@@ -58,6 +59,14 @@ async function sendMessage(text: string): Promise<void> {
 
 // ─── Public API ────────────────────────────────────────────────────────────────
 
+export interface PipelineStatuses {
+  audioGenerated: boolean;
+  mp3UploadedToR2: boolean;
+  rssUpdated: boolean;
+  rssValidated: boolean;
+  spotifySyncPending: boolean;
+}
+
 export interface SuccessPayload {
   episodeTitle: string;
   category: string;
@@ -65,18 +74,34 @@ export interface SuccessPayload {
   mp3SizeKb: number;
   episodeId: string;
   runCount?: number;
+  statuses?: PipelineStatuses;
 }
 
 export async function notifySuccess(payload: SuccessPayload): Promise<void> {
+  const s = payload.statuses ?? {
+    audioGenerated: true,
+    mp3UploadedToR2: true,
+    rssUpdated: true,
+    rssValidated: false,
+    spotifySyncPending: true,
+  };
+  const badge = (ok: boolean) => (ok ? '✅' : '❌');
+
   const text =
-`🎙️ <b>PODCAST BARU DITERBITKAN</b> ✅
+`🎙️ <b>PODCAST DIPROSES — MENUNGGU SINKRONISASI SPOTIFY</b> ⏳
 
 📌 <b>Judul:</b> ${payload.episodeTitle}
 📂 <b>Kategori:</b> ${payload.category}
 🕒 <b>Durasi:</b> ${payload.durationFormatted}
 📦 <b>Ukuran MP3:</b> ${payload.mp3SizeKb} KB
 🆔 <b>Episode ID:</b> <code>${payload.episodeId}</code>
-${payload.runCount !== undefined ? `🔢 <b>Total Run:</b> #${payload.runCount}` : ''}
+${payload.runCount !== undefined ? `🔢 <b>Total Run:</b> #${payload.runCount}\n` : ''}
+📋 <b>Status Pipeline:</b>
+• <code>AUDIO_GENERATED</code>: ${badge(s.audioGenerated)}
+• <code>MP3_UPLOADED_TO_R2</code>: ${badge(s.mp3UploadedToR2)}
+• <code>RSS_UPDATED</code>: ${badge(s.rssUpdated)}
+• <code>RSS_VALIDATED</code>: ${badge(s.rssValidated)}
+• <code>SPOTIFY_SYNC_PENDING</code>: ⏳ <i>Menunggu crawl Spotify (1–24 jam)</i>
 
 📡 <b>RSS Feed Spotify:</b>
 <code>${RSS_FEED_URL}</code>
