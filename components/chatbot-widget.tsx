@@ -2,7 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { MessageCircle, X, Send, Bot, User, Loader2, Sparkles } from 'lucide-react';
+import { MessageCircle, X, Send, Bot, User, Loader2, Sparkles, Shield } from 'lucide-react';
+import { TurnstileWidget } from '@/components/turnstile-widget';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -87,8 +88,40 @@ export function ChatbotWidget() {
   const [loading, setLoading] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [chatVerified, setChatVerified] = useState(false);
+  const [verifyingChat, setVerifyingChat] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && sessionStorage.getItem('chat_turnstile_ok') === '1') {
+      setChatVerified(true);
+    }
+  }, []);
+
+  const handleChatTurnstile = async (token: string | null) => {
+    if (!token) return;
+    setVerifyingChat(true);
+    setError('');
+    try {
+      const res = await fetch('/api/turnstile/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, action: 'chat' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        if (typeof window !== 'undefined') sessionStorage.setItem('chat_turnstile_ok', '1');
+        setChatVerified(true);
+      } else {
+        setError(data.error || 'Verifikasi keamanan chat gagal.');
+      }
+    } catch {
+      setError('Gagal memverifikasi keamanan chat.');
+    } finally {
+      setVerifyingChat(false);
+    }
+  };
 
   useEffect(() => {
     if (open) {
@@ -237,26 +270,43 @@ export function ChatbotWidget() {
             </div>
           )}
 
-          {/* Input */}
-          <div className="border-t border-slate-700 p-3 flex gap-2">
-            <input
-              ref={inputRef}
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Tanya Theta AI..."
-              maxLength={500}
-              className="flex-1 bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500 transition-colors"
-            />
-            <button
-              onClick={sendMessage}
-              disabled={loading || !input.trim()}
-              className="w-9 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-all"
-            >
-              <Send className="w-4 h-4 text-white" />
-            </button>
-          </div>
+          {/* Security Gate (once per session) or Input */}
+          {!chatVerified ? (
+            <div className="border-t border-slate-700 p-3 space-y-2 bg-slate-900/95">
+              <div className="flex items-center justify-center gap-1.5 text-xs text-slate-300">
+                <Shield className="w-3.5 h-3.5 text-violet-400" />
+                <span>{verifyingChat ? 'Memverifikasi keamanan...' : 'Verifikasi keamanan sebelum mulai chat'}</span>
+              </div>
+              <div className="flex justify-center">
+                <TurnstileWidget
+                  action="chat"
+                  theme="dark"
+                  size="compact"
+                  onToken={handleChatTurnstile}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="border-t border-slate-700 p-3 flex gap-2">
+              <input
+                ref={inputRef}
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Tanya Theta AI..."
+                maxLength={500}
+                className="flex-1 bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-violet-500 transition-colors"
+              />
+              <button
+                onClick={sendMessage}
+                disabled={loading || !input.trim()}
+                className="w-9 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-all"
+              >
+                <Send className="w-4 h-4 text-white" />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </>

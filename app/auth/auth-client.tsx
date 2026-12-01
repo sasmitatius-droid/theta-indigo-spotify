@@ -20,6 +20,7 @@ import {
 } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { loadRememberedAuth, saveRememberedAuth, clearRememberedAuth } from '@/lib/auth-storage';
+import { TurnstileWidget } from '@/components/turnstile-widget';
 
 export default function AuthPage() {
   const router = useRouter();
@@ -31,6 +32,33 @@ export default function AuthPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+
+  const verifyTurnstileChallenge = async (): Promise<boolean> => {
+    if (!turnstileToken) {
+      setErrorMsg('Silakan selesaikan verifikasi keamanan Cloudflare Turnstile terlebih dahulu.');
+      return false;
+    }
+    try {
+      const res = await fetch('/api/turnstile/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: turnstileToken, action: 'auth' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setErrorMsg(data.error || 'Verifikasi keamanan gagal. Silakan coba lagi.');
+        setTurnstileResetKey((k) => k + 1);
+        return false;
+      }
+      return true;
+    } catch {
+      setErrorMsg('Gagal menghubungi server verifikasi keamanan.');
+      setTurnstileResetKey((k) => k + 1);
+      return false;
+    }
+  };
 
   const getRedirectUrl = () => {
     if (typeof window !== 'undefined') {
@@ -85,6 +113,12 @@ export default function AuthPage() {
 
     setIsLoading(true);
     try {
+      const turnstileOk = await verifyTurnstileChallenge();
+      if (!turnstileOk) {
+        setIsLoading(false);
+        return;
+      }
+
       if (isLogin) {
         const credential = await signInWithEmailAndPassword(auth, formData.email, formData.password);
         await saveUserProfile(credential.user.uid, credential.user.email, credential.user.displayName);
@@ -101,6 +135,7 @@ export default function AuthPage() {
       router.push(getRedirectUrl());
     } catch (error: any) {
       setErrorMsg(error.message || 'Autentikasi gagal. Silakan coba lagi.');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setIsLoading(false);
     }
@@ -136,10 +171,18 @@ export default function AuthPage() {
 
     setIsLoading(true);
     try {
+      const turnstileOk = await verifyTurnstileChallenge();
+      if (!turnstileOk) {
+        setIsLoading(false);
+        return;
+      }
+
       await sendPasswordResetEmail(auth, formData.email);
       setSuccessMsg('Tautan reset kata sandi telah dikirim. Periksa kotak masuk atau folder spam Anda.');
+      setTurnstileResetKey((k) => k + 1);
     } catch (error: any) {
       setErrorMsg(error.message || 'Reset kata sandi gagal. Silakan coba lagi.');
+      setTurnstileResetKey((k) => k + 1);
     } finally {
       setIsLoading(false);
     }
@@ -204,7 +247,15 @@ export default function AuthPage() {
             {isForgotPassword ? (
               <form onSubmit={handleResetPassword} className="space-y-4">
                 <EmailInput value={formData.email} onChange={(email) => setFormData({ ...formData, email })} />
-                <Button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white" disabled={isLoading}>
+                <div className="flex justify-center">
+                  <TurnstileWidget
+                    action="auth"
+                    theme="light"
+                    resetKey={turnstileResetKey}
+                    onToken={setTurnstileToken}
+                  />
+                </div>
+                <Button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white" disabled={isLoading || !turnstileToken}>
                   {isLoading ? 'Memproses...' : 'Kirim Tautan Reset'}
                 </Button>
                 <button
@@ -290,7 +341,16 @@ export default function AuthPage() {
                   </label>
                 )}
 
-                <Button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white" disabled={isLoading}>
+                <div className="flex justify-center">
+                  <TurnstileWidget
+                    action="auth"
+                    theme="light"
+                    resetKey={turnstileResetKey}
+                    onToken={setTurnstileToken}
+                  />
+                </div>
+
+                <Button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white" disabled={isLoading || !turnstileToken}>
                   {isLoading ? 'Memproses...' : isLogin ? 'Masuk' : 'Buat Akun'}
                 </Button>
               </form>

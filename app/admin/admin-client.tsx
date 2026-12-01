@@ -47,6 +47,7 @@ import { resolveAdminAccess, ensureSuperAdminSetup, isSuperAdminEmail } from '@/
 import { BLOG_CATEGORY_PRESETS, DEFAULT_BLOG_CATEGORY, formatBlogDateTime, nowIso } from '@/lib/blog-utils';
 import { featuresToEditorText, parseFeaturesText } from '@/lib/parse-package-features';
 import { TinyMceEditor } from '@/components/tinymce-editor';
+import { TurnstileWidget } from '@/components/turnstile-widget';
 
 interface UserData {
   id: string;
@@ -70,6 +71,11 @@ export default function AdminPage() {
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [isTurnstileVerified, setIsTurnstileVerified] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [isVerifyingTurnstile, setIsVerifyingTurnstile] = useState(false);
+  const [turnstileError, setTurnstileError] = useState('');
   const [permissions, setPermissions] = useState<AdminPermissions>(FULL_ADMIN_PERMISSIONS);
   const [activeTab, setActiveTab] = useState<TabId>('users');
 
@@ -855,6 +861,44 @@ export default function AdminPage() {
     alert('Hak akses admin disimpan.');
   };
 
+  useEffect(() => {
+    if (typeof window !== 'undefined' && sessionStorage.getItem('admin_turnstile_ok') === '1') {
+      setIsTurnstileVerified(true);
+    }
+  }, []);
+
+  const verifyAdminChallenge = async (tokenToVerify?: string | null) => {
+    const activeToken = tokenToVerify ?? turnstileToken;
+    if (!activeToken) {
+      setTurnstileError('Silakan selesaikan verifikasi keamanan terlebih dahulu.');
+      return;
+    }
+
+    setIsVerifyingTurnstile(true);
+    setTurnstileError('');
+    try {
+      const res = await fetchWithAuth('/api/admin/verify', {
+        method: 'POST',
+        body: JSON.stringify({ turnstileToken: activeToken }),
+      });
+      const data = await res.json();
+      if (res.ok && data.turnstileOk) {
+        if (typeof window !== 'undefined') {
+          sessionStorage.setItem('admin_turnstile_ok', '1');
+        }
+        setIsTurnstileVerified(true);
+      } else {
+        setTurnstileError(data.error || 'Verifikasi keamanan gagal. Silakan coba lagi.');
+        setTurnstileResetKey((k) => k + 1);
+      }
+    } catch (err: any) {
+      setTurnstileError(err?.message || 'Gagal memverifikasi tantangan keamanan.');
+      setTurnstileResetKey((k) => k + 1);
+    } finally {
+      setIsVerifyingTurnstile(false);
+    }
+  };
+
   if (isCheckingAuth) {
     return (
       <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center font-semibold gap-3 px-4 text-center">
@@ -864,6 +908,58 @@ export default function AdminPage() {
     );
   }
   if (!isAuthorized) return null;
+
+  if (!isTurnstileVerified) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-4">
+        <Card className="w-full max-w-md bg-slate-900 border-slate-800 text-white shadow-2xl">
+          <CardHeader className="text-center space-y-2">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center">
+              <Shield className="w-6 h-6 text-indigo-400" />
+            </div>
+            <CardTitle className="text-xl">Verifikasi Keamanan Admin</CardTitle>
+            <CardDescription className="text-slate-400">
+              Selesaikan Cloudflare Turnstile challenge untuk mengakses Panel Admin Theta Indigo.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex justify-center">
+              <TurnstileWidget
+                action="admin"
+                theme="dark"
+                resetKey={turnstileResetKey}
+                onToken={(token) => {
+                  setTurnstileToken(token);
+                  if (token) {
+                    verifyAdminChallenge(token);
+                  }
+                }}
+              />
+            </div>
+            {turnstileError && (
+              <div className="bg-red-950/60 border border-red-500/40 text-red-300 text-xs rounded-lg p-3 text-center">
+                {turnstileError}
+              </div>
+            )}
+            <Button
+              type="button"
+              onClick={() => verifyAdminChallenge()}
+              disabled={!turnstileToken || isVerifyingTurnstile}
+              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white"
+            >
+              {isVerifyingTurnstile ? (
+                <span className="flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Memverifikasi...
+                </span>
+              ) : (
+                'Verifikasi & Masuk Admin'
+              )}
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const navItems: { id: TabId; label: string; icon: any }[] = [
     { id: 'stats', label: '📊 Statistik & Analitik', icon: PieChartIcon },
