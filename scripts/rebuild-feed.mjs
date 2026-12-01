@@ -27,7 +27,7 @@ if (fs.existsSync(envFile)) {
 
 const require = createRequire(import.meta.url);
 const admin = require('firebase-admin');
-const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, ListObjectsV2Command } = require('@aws-sdk/client-s3');
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const PODCAST_WEBSITE = 'https://www.indigoblueprint.my.id';
@@ -127,8 +127,27 @@ const snap = await db.collection('podcast_episodes')
   .limit(500)
   .get();
 
-const episodes = snap.docs.map(d => d.data());
-console.log(`📊 Found ${episodes.length} episodes in Firestore`);
+// List existing MP3 keys in R2 so 404 episodes are never included in feed.xml
+const existingMp3Keys = new Set();
+let continuationToken;
+do {
+  const r2Res = await s3.send(new ListObjectsV2Command({
+    Bucket: BUCKET,
+    Prefix: 'podcast/ep-',
+    ContinuationToken: continuationToken,
+  }));
+  for (const obj of r2Res.Contents ?? []) {
+    if (obj.Key) existingMp3Keys.add(obj.Key);
+  }
+  continuationToken = r2Res.IsTruncated ? r2Res.NextContinuationToken : undefined;
+} while (continuationToken);
+
+const allEpisodes = snap.docs.map(d => d.data());
+const episodes = allEpisodes.filter(ep => {
+  const key = ep.mp3Key || (ep.mp3Url?.includes('/podcast/') ? `podcast/${ep.mp3Url.split('/podcast/')[1]}` : '');
+  return key ? existingMp3Keys.has(key) : false;
+});
+console.log(`📊 Found ${allEpisodes.length} episodes in Firestore (${episodes.length} with valid MP3 in R2, filtered ${allEpisodes.length - episodes.length} missing MP3)`);
 
 if (episodes.length === 0) {
   console.error('❌ No episodes found in Firestore!');

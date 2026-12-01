@@ -139,6 +139,30 @@ export async function deleteObject(key: string): Promise<void> {
 // ─── Cleanup — 24h Auto-Delete ────────────────────────────────────────────────
 
 /**
+ * List all existing podcast MP3 keys in R2 (paginated via ContinuationToken).
+ */
+export async function listExistingPodcastMp3Keys(): Promise<Set<string>> {
+  const keys = new Set<string>();
+  let continuationToken: string | undefined;
+
+  do {
+    const res = await s3Client.send(
+      new ListObjectsV2Command({
+        Bucket: bucketName,
+        Prefix: 'podcast/ep-',
+        ContinuationToken: continuationToken,
+      })
+    );
+    for (const obj of res.Contents ?? []) {
+      if (obj.Key) keys.add(obj.Key);
+    }
+    continuationToken = res.IsTruncated ? res.NextContinuationToken : undefined;
+  } while (continuationToken);
+
+  return keys;
+}
+
+/**
  * List all podcast MP3 episodes and delete any older than `olderThanMs` ms (default: 300 days).
  * MP3 keys follow the pattern: podcast/ep-{articleId}-{timestampMs}.mp3
  * Returns list of deleted keys.

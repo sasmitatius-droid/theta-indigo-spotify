@@ -50,6 +50,7 @@ import {
   uploadRssXml,
   uploadCoverArt,
   cleanupOldEpisodes,
+  listExistingPodcastMp3Keys,
   objectExists,
   s3Client,
   R2_BUCKET,
@@ -322,8 +323,16 @@ async function main(): Promise<void> {
 
     // ── Step 8: Build, upload & validate RSS ──────────────────────────────────
     console.log('\n📡 Step 8 — Building RSS feed from Firestore...');
-    const recentEpisodes = await getRecentEpisodesFromFirestore(500);
-    console.log(`   Including ${recentEpisodes.length} episode(s) in feed.`);
+    const [allEpisodes, existingMp3Keys] = await Promise.all([
+      getRecentEpisodesFromFirestore(500),
+      listExistingPodcastMp3Keys(),
+    ]);
+    const recentEpisodes = allEpisodes.filter((ep) => {
+      const key = ep.mp3Key || (ep.mp3Url?.includes('/podcast/') ? `podcast/${ep.mp3Url.split('/podcast/')[1]}` : '');
+      return key ? existingMp3Keys.has(key) : false;
+    });
+    const skippedMissingMp3 = allEpisodes.length - recentEpisodes.length;
+    console.log(`   Including ${recentEpisodes.length} episode(s) in feed (filtered ${skippedMissingMp3} missing MP3 in R2).`);
 
     const rssXml = buildRssXml(recentEpisodes);
     let feedUrl = '';
