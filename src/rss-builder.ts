@@ -69,7 +69,7 @@ function buildItem(ep: PodcastEpisode): string {
       <guid isPermaLink="false">theta-indigo-ep-${xmlEscape(ep.id)}</guid>
       <pubDate>${toRfc2822(ep.publishedAt)}</pubDate>
       <itunes:duration>${formatDuration(ep.durationSec)}</itunes:duration>
-      <itunes:explicit>no</itunes:explicit>
+      <itunes:explicit>false</itunes:explicit>
       <itunes:episodeType>full</itunes:episodeType>
       <itunes:subtitle>${xmlEscape(ep.category)}</itunes:subtitle>
       <itunes:image href="${xmlEscape(episodeImageUrl)}"/>
@@ -105,7 +105,6 @@ export function buildRssXml(episodes: PodcastEpisode[]): string {
     <atom:link href="${feedUrl}" rel="self" type="application/rss+xml"/>
 
     <!-- ── iTunes / Spotify metadata ── -->
-    <itunes:title>${xmlEscape(PODCAST_TITLE)}</itunes:title>
     <itunes:author>${xmlEscape(PODCAST_AUTHOR)}</itunes:author>
     <itunes:summary>${xmlEscape(PODCAST_DESCRIPTION)}</itunes:summary>
     <itunes:owner>
@@ -121,9 +120,8 @@ export function buildRssXml(episodes: PodcastEpisode[]): string {
     <itunes:category text="Religion &amp; Spirituality">
       <itunes:category text="Spirituality"/>
     </itunes:category>
-    <itunes:explicit>no</itunes:explicit>
+    <itunes:explicit>false</itunes:explicit>
     <itunes:type>episodic</itunes:type>
-    <itunes:complete>no</itunes:complete>
 ${itemsXml}
   </channel>
 </rss>`;

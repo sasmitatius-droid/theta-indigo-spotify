@@ -111,7 +111,7 @@ function buildItem(ep) {
       <guid isPermaLink="false">theta-indigo-ep-${xmlEscape(ep.id)}</guid>
       <pubDate>${toRfc2822(ep.publishedAt)}</pubDate>
       <itunes:duration>${formatDuration(ep.durationSec)}</itunes:duration>
-      <itunes:explicit>no</itunes:explicit>
+      <itunes:explicit>false</itunes:explicit>
       <itunes:episodeType>full</itunes:episodeType>
       <itunes:subtitle>${xmlEscape(ep.category)}</itunes:subtitle>
       <itunes:image href="${xmlEscape(episodeImageUrl)}"/>
@@ -121,10 +121,16 @@ function buildItem(ep) {
 // ── Main ───────────────────────────────────────────────────────────────────────
 console.log('\n🔄 Rebuilding podcast/feed.xml with correct proxy URLs...\n');
 
-// Get ALL episodes from Firestore (no date filter) — ordered newest first
+// Optional --limit N flag
+const limitIdx = process.argv.indexOf('--limit');
+const feedLimit = limitIdx !== -1 && process.argv[limitIdx + 1]
+  ? parseInt(process.argv[limitIdx + 1], 10)
+  : 500;
+
+// Get episodes from Firestore — ordered newest first
 const snap = await db.collection('podcast_episodes')
   .orderBy('publishedAt', 'desc')
-  .limit(500)
+  .limit(feedLimit)
   .get();
 
 // List existing MP3 keys in R2 so 404 episodes are never included in feed.xml
@@ -182,7 +188,6 @@ const feedXml = `<?xml version="1.0" encoding="UTF-8"?>
     <atom:link href="${FEED_URL}" rel="self" type="application/rss+xml"/>
 
     <!-- ── iTunes / Spotify metadata ── -->
-    <itunes:title>Theta Indigo Podcast</itunes:title>
     <itunes:author>Theta Indigo</itunes:author>
     <itunes:summary>Wawasan spiritual mendalam tentang numerologi, Human Design, astrologi, kearifan lokal Jawa, Bazi, Chakra &amp; Aura, dan perjalanan jiwa. Dipersembahkan oleh Theta Indigo Blueprint — panduan jiwa modern.</itunes:summary>
     <itunes:owner>
@@ -198,9 +203,8 @@ const feedXml = `<?xml version="1.0" encoding="UTF-8"?>
     <itunes:category text="Religion &amp; Spirituality">
       <itunes:category text="Spirituality"/>
     </itunes:category>
-    <itunes:explicit>no</itunes:explicit>
+    <itunes:explicit>false</itunes:explicit>
     <itunes:type>episodic</itunes:type>
-    <itunes:complete>no</itunes:complete>
 ${itemsXml}
   </channel>
 </rss>`;
