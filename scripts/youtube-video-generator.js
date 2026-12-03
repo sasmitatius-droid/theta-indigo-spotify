@@ -348,51 +348,50 @@ function mixAudioWithBackgroundMusic(speechPath, musicPath, outputPath) {
   console.log(`✅ Mixing audio selesai: ${outputPath}`);
 }
 
-// Helper: Download/Fetch Gambar Banner Artikel Resmi
+// Helper: Normalize banner URL to absolute proxy URL (no .r2.dev, no relative path)
+function toAbsoluteBannerUrl(rawUrl, articleId) {
+  const base = 'https://www.indigoblueprint.my.id';
+  const candidate = rawUrl || `/api/r2/article-banners/${articleId}-landscape.webp`;
+  if (candidate.includes('.r2.dev/')) {
+    return `${base}/api/r2/${candidate.split('.r2.dev/')[1]}`;
+  }
+  if (candidate.startsWith('/')) {
+    return `${base}${candidate}`;
+  }
+  return candidate;
+}
+
+// Helper: Download/Fetch Gambar Banner Artikel Resmi (BLOKIR fallback logo.png)
 async function prepareBannerImage(article, outputPath) {
-  console.log('🖼️ Menyiapkan GAMBAR BANNER ARTIKEL RESMI...');
-  
-  if (article.bannerR2Url) {
+  console.log('🖼️ Menyiapkan GAMBAR BANNER ARTIKEL RESMI (tanpa fallback logo)...');
+
+  const absoluteBannerUrl = toAbsoluteBannerUrl(
+    article.imageUrlLandscape || article.bannerR2Url,
+    article.id
+  );
+  // Convert WebP banner via wsrv.nl to 1920x1080 JPG so FFmpeg/YouTube always gets a clean JPG
+  const jpgTransformUrl = `https://wsrv.nl/?url=${encodeURIComponent(absoluteBannerUrl)}&w=1920&output=jpg&q=90`;
+
+  for (const targetUrl of [jpgTransformUrl, absoluteBannerUrl]) {
     try {
-      console.log(`📥 Mengunduh banner R2: ${article.bannerR2Url}`);
-      const res = await fetch(article.bannerR2Url);
+      console.log(`📥 Mengunduh banner artikel: ${targetUrl}`);
+      const res = await fetch(targetUrl, { signal: AbortSignal.timeout(15000) });
       if (res.ok) {
         const buffer = Buffer.from(await res.arrayBuffer());
-        fs.writeFileSync(outputPath, buffer);
-        console.log('✅ Gambar Banner Artikel berhasil diunduh dari R2!');
-        return;
+        if (buffer.length > 5000) {
+          fs.writeFileSync(outputPath, buffer);
+          console.log(`✅ Gambar Banner Artikel berhasil diunduh (${Math.round(buffer.length / 1024)} KB)!`);
+          return;
+        }
       }
     } catch (err) {
-      console.warn('⚠️ Gagal mengunduh bannerR2Url, mencoba generator banner dinamis...');
+      console.warn(`⚠️ Gagal mengunduh ${targetUrl}:`, err.message);
     }
   }
 
-  const dynamicBannerUrl = `https://www.indigoblueprint.my.id/api/admin/generate-image?title=${encodeURIComponent(
-    article.title
-  )}&description=${encodeURIComponent(article.excerpt || '')}&icon=${encodeURIComponent(
-    article.icon || '✨'
-  )}&bg=${encodeURIComponent(article.bg || '1')}`;
-
-  try {
-    console.log(`🎨 Mengunduh gambar banner artikel dinamis: ${dynamicBannerUrl}`);
-    const res = await fetch(dynamicBannerUrl);
-    if (res.ok) {
-      const buffer = Buffer.from(await res.arrayBuffer());
-      fs.writeFileSync(outputPath, buffer);
-      console.log('✅ Gambar Banner Artikel Resmi berhasil digenerate & diunduh!');
-      return;
-    }
-  } catch (err) {
-    console.warn('⚠️ Gagal mengambil banner dari API generate-image:', err.message);
-  }
-
-  const localLogo = path.join(process.cwd(), 'public', 'logo.png');
-  if (fs.existsSync(localLogo)) {
-    fs.copyFileSync(localLogo, outputPath);
-    console.log('✅ Fallback gambar menggunakan logo.png.');
-  } else {
-    throw new Error('Banner image tidak ditemukan.');
-  }
+  throw new Error(
+    `DIBLOKIR: Banner artikel tidak ditemukan/gagal diunduh untuk artikel ${article.id}. Fallback logo.png dinonaktifkan.`
+  );
 }
 
 // Helper: Render 1080p MP4 Video

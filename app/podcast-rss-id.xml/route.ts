@@ -32,7 +32,7 @@ export async function GET() {
   try {
     const [blogs, r2AudioMap] = await Promise.all([
       queryD1<{ id: string; title: string; excerpt: string; category: string; createdAt: string; bannerR2Url?: string; imageUrlLandscape?: string }>(
-        'SELECT id, title, excerpt, category, createdAt, bannerR2Url, imageUrlLandscape FROM blogs WHERE published = 1 OR status = ? ORDER BY createdAt DESC LIMIT 50',
+        'SELECT id, title, excerpt, category, createdAt, bannerR2Url, imageUrlLandscape FROM blogs WHERE published = 1 OR status = ? ORDER BY createdAt DESC LIMIT 500',
         ['published']
       ),
       getR2PodcastAudioMap(),
@@ -55,11 +55,10 @@ export async function GET() {
         const audioLength = r2Audio.length;
         const duration = estimateDuration(parseInt(audioLength, 10));
 
-        const rawBanner = blog.imageUrlLandscape || blog.bannerR2Url || '';
-        const normalizedBanner = rawBanner ? normalizeR2Url(rawBanner) : '';
-        const episodeImageUrl = normalizedBanner
-          ? `https://wsrv.nl/?url=${encodeURIComponent(normalizedBanner)}&w=1400&h=1400&fit=cover&a=attention&output=jpg&q=85`
-          : `${baseUrl}/logo.png`;
+        const rawBanner = blog.imageUrlLandscape || blog.bannerR2Url || `/api/r2/article-banners/${blog.id}-landscape.webp`;
+        const normalized = normalizeR2Url(rawBanner);
+        const absoluteBanner = normalized.startsWith('/') ? `${baseUrl}${normalized}` : normalized;
+        const episodeImageUrl = `https://wsrv.nl/?url=${encodeURIComponent(absoluteBanner)}&w=1400&h=1400&fit=cover&a=attention&output=jpg&q=85`;
 
         return `
     <item>
