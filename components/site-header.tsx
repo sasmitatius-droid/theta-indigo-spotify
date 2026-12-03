@@ -88,7 +88,7 @@ export function SiteHeader() {
             🔮 Analisis
           </Link>
           <a
-            href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm"
+            href="https://open.spotify.com/show/0whUj302E27xXwnhzVAe2Z"
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/30 hover:bg-emerald-600 hover:text-white font-bold transition-all text-xs"
@@ -167,7 +167,7 @@ export function SiteHeader() {
             🔮 Ruang Analisis Spiritual
           </Link>
           <a
-            href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm"
+            href="https://open.spotify.com/show/0whUj302E27xXwnhzVAe2Z"
             target="_blank"
             rel="noopener noreferrer"
             className="py-2 text-emerald-600 hover:text-emerald-700 font-bold border-b border-gray-100 flex items-center gap-2"

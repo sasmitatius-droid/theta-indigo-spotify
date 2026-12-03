@@ -3,10 +3,10 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
-import { Sparkles, ArrowRight, Star, Moon, Sun, Loader2, Menu, X } from 'lucide-react';
+import { Sparkles, ArrowRight, Star, Moon, Sun, Loader2 } from 'lucide-react';
 import Link from 'next/link';
-import { BlogNav } from '@/components/blog-nav';
 import { LandingBlogCategories } from '@/components/landing-blog-categories';
+import { normalizeR2Url } from '@/lib/r2-url-utils';
 
 const YoutubeIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -32,11 +32,34 @@ const SpotifyIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
   </svg>
 );
 
+const FacebookIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path fillRule="evenodd" d="M22 12c0-5.523-4.477-10-10-10S2 6.477 2 12c0 4.991 3.657 9.128 8.438 9.878v-6.987h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.771-1.63 1.562V12h2.773l-.443 2.89h-2.33v6.988C18.343 21.128 22 16.991 22 12z" clipRule="evenodd" />
+  </svg>
+);
+
+const InstagramIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z"/>
+  </svg>
+);
+
+const LinkedinIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.239-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/>
+  </svg>
+);
+
+const TelegramIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/>
+  </svg>
+);
+
 export default function LandingPage() {
   const [isMounted, setIsMounted] = useState(false);
   const [recentBlogs, setRecentBlogs] = useState<any[]>([]);
   const [blogsLoading, setBlogsLoading] = useState(true);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [podcastDropdownOpen, setPodcastDropdownOpen] = useState(false);
 
   useEffect(() => {
@@ -60,99 +83,6 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="fixed top-0 left-0 right-0 z-50 px-4 py-4 max-w-6xl mx-auto w-full">
-        <div className="flex items-center justify-between bg-white/90 backdrop-blur-md px-4 py-3 rounded-2xl border border-gray-200 shadow-sm">
-          <Link href="/" className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="Theta Indigo Blueprint" className="h-8 w-auto object-contain" />
-            <span className="font-bold text-black text-base md:text-lg tracking-tight">Theta Indigo</span>
-          </Link>
-
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-black">
-            <BlogNav className="text-black hover:text-indigo-700" />
-            <Link href="/kalender" className="hover:text-indigo-700 font-semibold flex items-center gap-1">
-              🗓️ Kalender Wuku
-            </Link>
-            <Link href="/dashboard" className="hover:text-indigo-700">
-              Analisis
-            </Link>
-            <a
-              href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/30 hover:bg-emerald-600 hover:text-white font-bold transition-all text-xs"
-            >
-              <SpotifyIcon className="w-4 h-4 text-emerald-600 group-hover:text-white" />
-              Podcast Spotify
-            </a>
-            <Link href="/auth" className="hover:text-indigo-700">
-              Masuk
-            </Link>
-          </nav>
-
-          {/* Hamburger Button for Mobile */}
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="md:hidden p-2 rounded-xl text-black hover:bg-gray-100 transition-colors focus:outline-none"
-            aria-label="Toggle menu"
-          >
-            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-          </button>
-        </div>
-
-        {/* Mobile Navigation Drawer */}
-        {mobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="md:hidden mt-2 bg-white rounded-2xl border border-gray-200 p-4 shadow-xl flex flex-col gap-3 text-sm font-medium text-slate-900"
-          >
-            <div className="py-2 border-b border-gray-100" onClick={() => setMobileMenuOpen(false)}>
-              <BlogNav className="text-slate-900 font-semibold" />
-            </div>
-            <Link
-              href="/kalender"
-              className="py-2 text-slate-900 hover:text-indigo-600 font-semibold flex items-center gap-2 border-b border-gray-100"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              🗓️ Kalender Wuku &amp; Weton
-            </Link>
-            <a
-              href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="py-2 text-emerald-600 hover:text-emerald-700 font-bold border-b border-gray-100 flex items-center gap-2"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              <SpotifyIcon className="w-5 h-5 text-emerald-600" />
-              🎙️ Dengarkan Podcast di Spotify
-            </a>
-            <Link
-              href="/dashboard"
-              className="py-2 text-slate-900 hover:text-indigo-600 font-semibold border-b border-gray-100"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              🔮 Ruang Analisis Spiritual
-            </Link>
-            <Link
-              href="/dashboard?tab=premium"
-              className="py-2 text-amber-600 hover:text-amber-700 font-bold border-b border-gray-100"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              ✨ Beli Paket Premium
-            </Link>
-            <Link
-              href="/auth"
-              className="py-2.5 text-center bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition-colors mt-1"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              Masuk / Daftar
-            </Link>
-          </motion.div>
-        )}
-      </header>
 
 
       {/* Hero Section */}
@@ -188,7 +118,7 @@ export default function LandingPage() {
                 </Button>
               </Link>
               <a
-                href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm"
+                href="https://open.spotify.com/show/0whUj302E27xXwnhzVAe2Z"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -481,15 +411,19 @@ export default function LandingPage() {
                 >
                   <div className="aspect-[1200/630] overflow-hidden bg-gray-50 relative border-b border-gray-100">
                     <img
-                      src={`/api/admin/generate-image?title=${encodeURIComponent(
-                        blog.title
-                      )}&description=${encodeURIComponent(
-                        blog.excerpt
-                      )}&icon=${encodeURIComponent(blog.icon)}&bg=${blog.bg}`}
+                      src={
+                        normalizeR2Url((blog as any).imageUrlLandscape || blog.bannerR2Url) ||
+                        `/api/og?title=${encodeURIComponent(
+                          blog.title
+                        )}&description=${encodeURIComponent(
+                          blog.excerpt || blog.title
+                        )}&category=${encodeURIComponent(blog.category || 'Spiritualitas')}&icon=${encodeURIComponent(blog.icon)}&bg=${blog.bg}`
+                      }
                       alt={blog.title}
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       loading="lazy"
                     />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/60 via-transparent to-transparent pointer-events-none" />
                   </div>
                   <div className="p-6 flex flex-col flex-1">
                     <div className="flex items-center gap-3 mb-3 text-xs">
@@ -570,7 +504,7 @@ export default function LandingPage() {
           </div>
           <div className="shrink-0 flex flex-col gap-3 w-full sm:w-auto">
             <a
-              href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm"
+              href="https://open.spotify.com/show/0whUj302E27xXwnhzVAe2Z"
               target="_blank"
               rel="noopener noreferrer"
               className="w-full"
@@ -585,7 +519,7 @@ export default function LandingPage() {
               </Button>
             </a>
             <a
-              href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm"
+              href="https://open.spotify.com/show/0whUj302E27xXwnhzVAe2Z"
               target="_blank"
               rel="noopener noreferrer"
               className="w-full"
@@ -627,7 +561,7 @@ export default function LandingPage() {
                 </Button>
               </Link>
               <a
-                href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm"
+                href="https://open.spotify.com/show/0whUj302E27xXwnhzVAe2Z"
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -651,24 +585,37 @@ export default function LandingPage() {
           <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between text-sm text-black mb-8">
             <div className="max-w-sm">
               <p className="font-bold text-black text-base mb-1">Theta Indigo Blueprint</p>
-              <p className="text-gray-600 text-xs leading-relaxed">Platform analisis spiritual AI: Numerologi, Human Design, Weton & Wuku Jawa, Bazi, dan lebih banyak lagi.</p>
-              {/* YouTube channel link */}
-              <a
-                href="https://www.youtube.com/@thetaindigo"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 mt-3 px-3 py-1.5 rounded-full bg-red-50 text-red-600 border border-red-200 hover:bg-red-600 hover:text-white font-semibold text-xs transition-all"
-              >
-                <YoutubeIcon className="w-4 h-4" />
-                Theta Indigo YouTube
-              </a>
+              <p className="text-gray-600 text-xs leading-relaxed">Platform analisis spiritual AI: Numerologi, Human Design, Weton &amp; Wuku Jawa, Bazi, dan lebih banyak lagi.</p>
             </div>
             <div className="flex flex-wrap gap-5 text-black items-start">
               <div className="flex flex-col gap-2">
                 <span className="font-bold text-xs uppercase text-gray-400 tracking-wider">Navigasi</span>
-                <BlogNav className="hover:text-indigo-700" />
+                <Link href="/blog" className="hover:text-indigo-700 transition-colors">Blog &amp; Artikel</Link>
                 <Link href="/auth" className="hover:text-indigo-700 transition-colors">Masuk / Daftar</Link>
                 <Link href="/dashboard?tab=premium" className="hover:text-indigo-700 transition-colors text-amber-700 font-semibold">✨ Info Paket Premium</Link>
+              </div>
+              <div className="flex flex-col gap-2">
+                <span className="font-bold text-xs uppercase text-gray-400 tracking-wider">Media Sosial</span>
+                <a href="https://www.facebook.com/share/1M8KnUPiuc/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-blue-600 hover:text-blue-700 font-semibold transition-colors">
+                  <FacebookIcon className="w-4 h-4" />
+                  Facebook Page
+                </a>
+                <a href="https://www.facebook.com/share/1AKE72P8dM/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-blue-500 hover:text-blue-600 transition-colors">
+                  <FacebookIcon className="w-4 h-4" />
+                  Facebook Profile
+                </a>
+                <a href="https://www.instagram.com/thetaindigo168/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-pink-600 hover:text-pink-700 font-semibold transition-colors">
+                  <InstagramIcon className="w-4 h-4" />
+                  Instagram
+                </a>
+                <a href="https://www.linkedin.com/company/143040411/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-sky-600 hover:text-sky-700 font-semibold transition-colors">
+                  <LinkedinIcon className="w-4 h-4" />
+                  LinkedIn
+                </a>
+                <a href="https://t.me/thetaindigo" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-[#229ED9] hover:text-[#1a8fc0] font-semibold transition-colors">
+                  <TelegramIcon className="w-4 h-4" />
+                  Telegram Channel
+                </a>
               </div>
               <div className="flex flex-col gap-2">
                 <span className="font-bold text-xs uppercase text-gray-400 tracking-wider">YouTube</span>
@@ -704,7 +651,7 @@ export default function LandingPage() {
                     className="absolute bottom-full left-0 mb-2 w-72 bg-white border border-gray-200 rounded-2xl shadow-2xl p-3 z-50 flex flex-col gap-1"
                   >
                     <div className="px-2 py-1 text-[10px] font-bold uppercase text-gray-400 tracking-wider border-b border-gray-100 mb-1">Spotify</div>
-                    <a href="https://open.spotify.com/show/033TVuqCIEE58bjay32pzm" target="_blank" rel="noopener noreferrer"
+                    <a href="https://open.spotify.com/show/0whUj302E27xXwnhzVAe2Z" target="_blank" rel="noopener noreferrer"
                       className="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-emerald-50 text-sm font-medium text-gray-800 hover:text-emerald-700 transition-colors">
                       <SpotifyIcon className="w-4 h-4 text-emerald-500 shrink-0" />
                       Spotify (ID & EN)
