@@ -1,0 +1,61 @@
+name: 🖼️ Update YouTube Thumbnails (Article Banners)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Mode: dry-run atau migrate'
+        required: true
+        default: 'dry-run'
+        type: choice
+        options:
+          - dry-run
+          - migrate
+      limit:
+        description: 'Jumlah maksimal video per run (aman: 100-150 karena kuota YouTube API)'
+        required: false
+        default: '100'
+        type: string
+      resume:
+        description: 'Lanjutkan dari checkpoint R2'
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  update-thumbnails:
+    name: Update YouTube Video Thumbnails
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run YouTube thumbnail updater
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+        run: |
+          RESUME_FLAG=""
+          if [ "${{ github.event.inputs.resume }}" = "true" ]; then
+            RESUME_FLAG="--resume"
+          fi
+          node scripts/update-youtube-thumbnails.mjs --${{ github.event.inputs.mode }} --limit ${{ github.event.inputs.limit }} $RESUME_FLAG
