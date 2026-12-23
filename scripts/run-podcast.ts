@@ -216,13 +216,52 @@ async function ensureCoverArt(): Promise<string> {
 
 // ─── Main ──────────────────────────────────────────────────────────────────────
 
+async function isPodcastCronEnabled(): Promise<boolean> {
+  try {
+    const accountId  = process.env.CLOUDFLARE_ACCOUNT_ID;
+    const databaseId = process.env.CLOUDFLARE_D1_DATABASE_ID;
+    const apiToken   = process.env.CLOUDFLARE_API_TOKEN;
+    if (!accountId || !databaseId || !apiToken) return true;
+
+    const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sql: 'SELECT value FROM settings WHERE key = ? LIMIT 1',
+        params: ['cron_podcast_enabled'],
+      }),
+    });
+    if (!res.ok) return true;
+    const json = (await res.json()) as { result?: { results?: Array<{ value?: string }> }[] };
+    const rawVal = json.result?.[0]?.results?.[0]?.value;
+    if (!rawVal) return true;
+    const parsed = JSON.parse(rawVal) as { enabled?: boolean };
+    return parsed.enabled !== false;
+  } catch {
+    return true;
+  }
+}
+
 async function main(): Promise<void> {
   const isDryRun = process.argv.includes('--dry-run');
+  const isForce  = process.argv.includes('--force');
 
   const banner = isDryRun ? ' (DRY RUN — no uploads)' : '';
   console.log(`\n🎙️  Theta Indigo Podcast Generator${banner}`);
   console.log(`⏰  Start: ${new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`);
   console.log('─'.repeat(60));
+
+  if (!isDryRun && !isForce) {
+    const enabled = await isPodcastCronEnabled();
+    if (!enabled) {
+      console.log('⏸️  Cron Podcast dinonaktifkan (STOP) oleh admin di Dashboard. Melewati eksekusi.');
+      return;
+    }
+  }
 
   let selectedCategory = 'Spiritualitas';
 

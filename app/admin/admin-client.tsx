@@ -30,6 +30,8 @@ import {
   FileText,
   Video,
   Music,
+  Play,
+  Square as StopIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -104,7 +106,11 @@ export default function AdminPage() {
   // Media & AI state variables
   const [mediaSubTab, setMediaSubTab] = useState<'generator' | 'r2'>('generator');
   const [autoBlogEnabled, setAutoBlogEnabled] = useState(true);
+  const [cronBannerEnabled, setCronBannerEnabled] = useState(true);
+  const [cronPodcastEnabled, setCronPodcastEnabled] = useState(true);
+  const [cronYoutubeEnabled, setCronYoutubeEnabled] = useState(true);
   const [isSavingAutoBlog, setIsSavingAutoBlog] = useState(false);
+  const [savingCronKey, setSavingCronKey] = useState<string | null>(null);
   const [isGeneratingCron, setIsGeneratingCron] = useState(false);
 
   // Podcast & RSS trigger state
@@ -243,6 +249,7 @@ export default function AdminPage() {
   // Toggle Auto Blog Generator status
   const handleToggleAutoBlog = async (enabled: boolean) => {
     setIsSavingAutoBlog(true);
+    setSavingCronKey('auto_blog');
     try {
       await fetchWithAuth('/api/admin/settings', {
         method: 'POST',
@@ -254,6 +261,55 @@ export default function AdminPage() {
       alert('Gagal memperbarui pengaturan otomatisasi.');
     } finally {
       setIsSavingAutoBlog(false);
+      setSavingCronKey(null);
+    }
+  };
+
+  const handleToggleCronSetting = async (
+    key: 'auto_blog' | 'cron_banner_enabled' | 'cron_podcast_enabled' | 'cron_youtube_enabled',
+    enabled: boolean
+  ) => {
+    if (key === 'auto_blog') {
+      return handleToggleAutoBlog(enabled);
+    }
+    setSavingCronKey(key);
+    try {
+      await fetchWithAuth('/api/admin/settings', {
+        method: 'POST',
+        body: JSON.stringify({ key, value: { enabled } }),
+      });
+      if (key === 'cron_banner_enabled') setCronBannerEnabled(enabled);
+      if (key === 'cron_podcast_enabled') setCronPodcastEnabled(enabled);
+      if (key === 'cron_youtube_enabled') setCronYoutubeEnabled(enabled);
+    } catch (err) {
+      console.error(`Failed to update ${key}:`, err);
+      alert('Gagal memperbarui pengaturan cron.');
+    } finally {
+      setSavingCronKey(null);
+    }
+  };
+
+  const handleToggleAllCrons = async (enabled: boolean) => {
+    setSavingCronKey('all');
+    try {
+      const keys = ['auto_blog', 'cron_banner_enabled', 'cron_podcast_enabled', 'cron_youtube_enabled'] as const;
+      await Promise.all(
+        keys.map((key) =>
+          fetchWithAuth('/api/admin/settings', {
+            method: 'POST',
+            body: JSON.stringify({ key, value: { enabled } }),
+          })
+        )
+      );
+      setAutoBlogEnabled(enabled);
+      setCronBannerEnabled(enabled);
+      setCronPodcastEnabled(enabled);
+      setCronYoutubeEnabled(enabled);
+    } catch (err) {
+      console.error('Failed to toggle all crons:', err);
+      alert('Gagal memperbarui seluruh status cron.');
+    } finally {
+      setSavingCronKey(null);
     }
   };
 
@@ -535,12 +591,17 @@ export default function AdminPage() {
         })
         .catch((e) => console.error('blogs:', e));
     } else if (activeTab === 'media-ai' && permissions.manageBlog) {
-      fetchWithAuth('/api/admin/settings?key=auto_blog')
-        .then((res) => res.json())
-        .then((data) => {
-          setAutoBlogEnabled(data.value?.enabled !== false);
-        })
-        .catch((e) => console.error('Error loading settings/auto_blog:', e));
+      Promise.all([
+        fetchWithAuth('/api/admin/settings?key=auto_blog').then((r) => r.json()).catch(() => ({})),
+        fetchWithAuth('/api/admin/settings?key=cron_banner_enabled').then((r) => r.json()).catch(() => ({})),
+        fetchWithAuth('/api/admin/settings?key=cron_podcast_enabled').then((r) => r.json()).catch(() => ({})),
+        fetchWithAuth('/api/admin/settings?key=cron_youtube_enabled').then((r) => r.json()).catch(() => ({})),
+      ]).then(([blogData, bannerData, podcastData, youtubeData]) => {
+        setAutoBlogEnabled(blogData.value?.enabled !== false);
+        setCronBannerEnabled(bannerData.value?.enabled !== false);
+        setCronPodcastEnabled(podcastData.value?.enabled !== false);
+        setCronYoutubeEnabled(youtubeData.value?.enabled !== false);
+      });
 
       fetchR2Files();
     } else if (activeTab === 'stats') {
@@ -1498,48 +1559,114 @@ export default function AdminPage() {
                 {/* Auto blog settings */}
                 <Card className="bg-slate-900 border-indigo-500/20 text-white shadow-sm">
                   <CardHeader>
-                    <CardTitle className="text-xl flex items-center gap-2 text-indigo-300">
-                      <Sparkles className="w-5 h-5 text-indigo-400" />
-                      Pengaturan & Kontrol Otomatisasi AI
-                    </CardTitle>
-                    <CardDescription className="text-slate-450">
-                      Aktifkan atau nonaktifkan cron job harian, atau picu pembuatan artikel saat ini secara manual.
-                    </CardDescription>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <CardTitle className="text-xl flex items-center gap-2 text-indigo-300">
+                          <Sparkles className="w-5 h-5 text-indigo-400" />
+                          Pusat Kontrol Cron System (Play / Stop)
+                        </CardTitle>
+                        <CardDescription className="text-slate-400 mt-1">
+                          Aktifkan (Play) atau hentikan (Stop) setiap sistem cron otomatis tanpa mengubah jadwal yang sudah berjalan.
+                        </CardDescription>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => handleToggleAllCrons(true)}
+                          disabled={savingCronKey !== null}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          Play Semua
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => handleToggleAllCrons(false)}
+                          disabled={savingCronKey !== null}
+                          className="bg-rose-600 hover:bg-rose-700 text-white font-semibold flex items-center gap-1.5"
+                        >
+                          <StopIcon className="w-3.5 h-3.5 fill-current" />
+                          Stop Semua
+                        </Button>
+                      </div>
+                    </div>
                   </CardHeader>
                   <CardContent className="space-y-6">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl bg-slate-950 border border-indigo-500/10">
-                      <div className="space-y-1">
-                        <span className="font-semibold text-lg flex items-center gap-2">
-                          Status Generator Otomatis:
-                          <span
-                            className={`px-3 py-0.5 rounded-full text-xs font-bold ${
-                              autoBlogEnabled ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {[
+                        {
+                          key: 'auto_blog' as const,
+                          title: 'Cron Artikel AI & Newsletter',
+                          desc: 'Otomasi pembuatan artikel harian (05:00 & 18:00 WIB) + broadcast email.',
+                          enabled: autoBlogEnabled,
+                        },
+                        {
+                          key: 'cron_banner_enabled' as const,
+                          title: 'Cron Banner AI Artikel',
+                          desc: 'Scan otomatis artikel yang belum memiliki banner 16:9 / 9:16.',
+                          enabled: cronBannerEnabled,
+                        },
+                        {
+                          key: 'cron_podcast_enabled' as const,
+                          title: 'Cron Podcast Spotify & RSS',
+                          desc: 'Generate audio MP3, update Firestore & feed RSS (07:00 & 19:00 WIB).',
+                          enabled: cronPodcastEnabled,
+                        },
+                        {
+                          key: 'cron_youtube_enabled' as const,
+                          title: 'Cron Video YouTube & Facebook',
+                          desc: 'Render video MP4 & upload otomatis ke YouTube/FB (07:30 & 19:30 WIB).',
+                          enabled: cronYoutubeEnabled,
+                        },
+                      ].map((item) => (
+                        <div
+                          key={item.key}
+                          className="flex items-center justify-between gap-3 p-4 rounded-xl bg-slate-950 border border-indigo-500/15"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-semibold text-sm text-white">{item.title}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide ${
+                                  item.enabled
+                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                    : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                                }`}
+                              >
+                                {item.enabled ? 'AKTIF' : 'NONAKTIF'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-400 leading-relaxed">{item.desc}</p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => handleToggleCronSetting(item.key, !item.enabled)}
+                            disabled={savingCronKey !== null}
+                            className={`shrink-0 font-semibold flex items-center gap-1.5 ${
+                              item.enabled
+                                ? 'bg-rose-600/90 hover:bg-rose-700 text-white'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                             }`}
                           >
-                            {autoBlogEnabled ? 'AKTIF' : 'NONAKTIF'}
-                          </span>
-                        </span>
-                        <p className="text-sm text-slate-400">
-                          Jika aktif, artikel akan otomatis diproduksi setiap hari pada pukul 05:00 WIB via endpoint cron.
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAutoBlog(!autoBlogEnabled)}
-                          disabled={isSavingAutoBlog}
-                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                            autoBlogEnabled ? 'bg-indigo-600' : 'bg-slate-700'
-                          }`}
-                        >
-                          <span
-                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                              autoBlogEnabled ? 'translate-x-5' : 'translate-x-0'
-                            }`}
-                          />
-                        </button>
-                        <span className="text-sm font-semibold">{autoBlogEnabled ? 'Matikan' : 'Aktifkan'}</span>
-                      </div>
+                            {savingCronKey === item.key ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : item.enabled ? (
+                              <>
+                                <StopIcon className="w-3.5 h-3.5 fill-current" />
+                                Stop
+                              </>
+                            ) : (
+                              <>
+                                <Play className="w-3.5 h-3.5 fill-current" />
+                                Play
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      ))}
                     </div>
 
                     <div className="p-4 rounded-xl bg-indigo-950/20 border border-indigo-500/20 flex flex-col md:flex-row md:items-center justify-between gap-4">

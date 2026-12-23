@@ -594,16 +594,37 @@ async function markArticleAsPublished(articleId) {
   }
 }
 
+async function isYoutubeCronEnabled() {
+  try {
+    const rows = await queryD1('SELECT value FROM settings WHERE key = ? LIMIT 1', ['cron_youtube_enabled']);
+    const rawVal = rows?.[0]?.value;
+    if (!rawVal) return true;
+    const parsed = JSON.parse(rawVal);
+    return parsed?.enabled !== false;
+  } catch {
+    return true;
+  }
+}
+
 // --- MAIN EXECUTION PIPELINE ---
 async function main() {
   const args = process.argv.slice(2);
   const requestedId = args.find(a => a.startsWith('=') ? a.split('=')[1] : null) || args.find(a => a.startsWith('--article-id='))?.split('=')[1];
   const isDryRun = args.includes('--dry-run');
+  const isForce = args.includes('--force');
 
   try {
     console.log('\n======================================================');
     console.log('🎬 THETA INDIGO YOUTUBE VIDEO GENERATOR (FULL PODCAST ENGINE)');
     console.log('======================================================\n');
+
+    if (!isDryRun && !requestedId && !isForce) {
+      const enabled = await isYoutubeCronEnabled();
+      if (!enabled) {
+        console.log('⏸️  Cron YouTube & Facebook Video dinonaktifkan (STOP) oleh admin di Dashboard. Melewati eksekusi.');
+        return;
+      }
+    }
 
     // 0. Bersihkan file transit video lama di R2 (jika ada yang tersisa dari run sebelumnya)
     try {

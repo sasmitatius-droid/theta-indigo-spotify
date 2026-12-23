@@ -49,6 +49,27 @@ async function handleRequest(request: Request) {
   }
 
   let articleId = searchParams.get('id') || null;
+  const isManual = searchParams.get('manual') === 'true';
+
+  // ─── Check if banner cron is enabled in D1 settings ─────────────────────────
+  if (!articleId && !isManual) {
+    try {
+      const settingRows = await queryD1<{ value: string }>(
+        'SELECT value FROM settings WHERE key = ?',
+        ['cron_banner_enabled']
+      );
+      const parsed = settingRows[0]?.value ? JSON.parse(settingRows[0].value) : null;
+      if (parsed && parsed.enabled === false) {
+        return NextResponse.json({
+          success: true,
+          skipped: true,
+          message: 'Cron banner AI dinonaktifkan (STOP) oleh admin.',
+        });
+      }
+    } catch {
+      // Non-critical: continue if settings table/row is unavailable
+    }
+  }
 
   // ─── Mode Scan Otomatis (tanpa ?id) ──────────────────────────────────────────
   if (!articleId) {
